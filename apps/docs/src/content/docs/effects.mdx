@@ -1,26 +1,58 @@
 ---
 title: "Effects"
-summary: "Shadows, opacity, CSS filters, transforms and blend modes."
-updatedAt: "2026-10-09T12:00:00.000Z"
+summary: "Shadows, opacity, CSS filters, transforms and blend modes: what every layer can do."
+updatedAt: "2026-12-01T12:00:00.000Z"
 navIcon: "code"
 ---
 
 Every layer accepts the same set of visual effects.
 
-<Example name="effects" caption="Shadow, opacity, hue-rotate filter and rotation on the same box." />
-
 | Prop | Example |
 | --- | --- |
 | `opacity` | `opacity: 0.4` (a number, or a signal) |
 | `shadow` | `shadow: { color: "#00000066", blur: 16, offsetX: 4, offsetY: 8 }` |
-| `filter` | `filter: Filters.blur(8)` — any CSS filter string works too |
-| `transform` | `transform: { rotate: 20, scale: 1.2, translate: { x: 10, y: 0 } }` — `rotate` is in degrees. See [Transforms](#transforms) |
-| `globalComposite` | `globalComposite: "multiply"` — any canvas blend mode |
-| `visible`, `zIndex` | Set through the second constructor argument, or as props in JSX / React |
+| `filter` | `filter: Filters.blur(8)`. Any CSS filter string works too. |
+| `transform` | `transform: { rotate: 20, scale: 1.2, translate: { x: 10, y: 0 } }`. `rotate` is in degrees. See [Transforms](#transforms). |
+| `globalComposite` | `globalComposite: "multiply"`. Any canvas blend mode. |
+| `visible`, `zIndex` | Set through the second constructor argument, or as props in JSX and React. |
+
+## Shadows and opacity
+
+A shadow is drawn behind the layer, so it follows its shape, rounded corners included. `opacity` fades the whole layer.
+
+<Example name="shadow" caption="A soft shadow is a large blur with a small offset." />
+
+## Filters
+
+`Filters` builds type-checked CSS filter strings. Join several with a space.
+
+<Example name="filters" caption="The four filters are applied together to one picture." />
+
+```ts
+import { Filters } from "@nmmty/lazycanvas";
+
+Filters.blur(4);          // "blur(4px)"
+Filters.brightness(120);  // "brightness(120%)"
+Filters.grayscale(100);
+Filters.hueRotate(90);
+Filters.dropShadow("#000", 2, 4, 8); // color, offsetX, offsetY, blur
+```
+
+The others are `contrast`, `invert`, `opacity`, `saturate` and `sepia`. `filter` also accepts a plain string with several filters, such as `"blur(2px) grayscale(50%)"`.
+
+> A blurred layer is the most expensive thing a canvas draws. If one does not change, use `bake` or `cache` so that it is drawn once: see [Performance](/docs/performance).
+
+## Blend modes
+
+`globalComposite` decides how a layer is mixed with what is already on the canvas:
+
+<Example name="blend" caption="The orange circle is drawn over the blue one. Try multiply, screen and difference." />
 
 ## Transforms
 
-<Example name="transform" caption="One rotation around three pivots, and a whole Transform animated as a single value (red)." />
+Change the numbers, and the origin that they turn around:
+
+<Example name="transform-playground" caption="The dashed box is where the layer is before the transform." />
 
 `transform` takes a plain object, or a `Transform`, which adds methods and lets you animate the whole thing:
 
@@ -47,6 +79,9 @@ new Morph({
 Order of operations: `translate`, then the pivot, then `rotate`, `skew`, `scale`, then `matrix` in the layer's own coordinates. A `matrix` needs all of `a`, `b`, `c`, `d`, `e`, `f`.
 
 Any number can be a signal, and the whole transform can be a signal:
+
+<Example name="transform" caption="One rotation around three pivots, and a whole Transform animated as a single value (red)." />
+
 
 ```ts
 const angle = createSignal(0);
@@ -85,7 +120,11 @@ A signal holding a `Vector2`, `Matrix` or `Transform` is blended as that type.
 
 ### Where a layer is
 
-After a frame has been drawn every layer knows where it ended up, parents and its own transform included:
+After a frame has been drawn, every layer knows where it ended up, with its parents' and its own transform included. That is what makes hit testing work: ask the scene what is under a point.
+
+<Example name="hit-test" caption="scene.layerAt(point) finds the top-most layer under the pointer, even though the cards are rotated." />
+
+The methods:
 
 ```ts
 await scene.renderFrame(0);
@@ -101,19 +140,3 @@ scene.layerAt({ x, y });      // top-most layer under a point; scene.layersAt() 
 ```
 
 These describe the last frame that was **drawn**: they throw before the first frame (`layer.isDrawn()`), and a layer that comes out of the layer cache without being drawn keeps what it had. A layer's coordinates are those it is drawn in: `localToWorld({ x: 0, y: 0 })` is the origin of the layer's own space, and `bounds()` is where its box is in it.
-
-## Filters
-
-`Filters` builds type-checked CSS filter strings:
-
-```ts
-import { Filters } from "@nmmty/lazycanvas";
-
-Filters.blur(4);          // "blur(4px)"
-Filters.brightness(120);  // "brightness(120%)"
-Filters.grayscale(100);
-Filters.hueRotate(90);
-Filters.dropShadow("#000", 2, 4, 8); // color, offsetX, offsetY, blur
-```
-
-The others are `contrast`, `invert`, `opacity`, `saturate` and `sepia`. In JS, `filter` also accepts a string with several filters, such as `"blur(2px) grayscale(50%)"`.

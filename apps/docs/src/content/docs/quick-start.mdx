@@ -1,13 +1,25 @@
 ---
 title: "Quick start"
-summary: "Render your first scene on Node.js, in the browser and in React."
-updatedAt: "2026-10-09T12:00:00.000Z"
+summary: "Render your first scene on Node.js, in the browser and in React, in about a minute."
+updatedAt: "2026-12-01T12:00:00.000Z"
 navIcon: "bolt"
 ---
 
-Every environment follows the same three steps: **create a scene** with an adapter, **load a layer tree**, **render**.
+Every environment follows the same three steps:
+
+1. **Create a scene**, giving it an adapter for the place you draw in.
+2. **Load a layer tree**: a `Group` with layers in it.
+3. **Render** it.
+
+Here is what we are going to make. It is drawn live by LazyCanvas, right here:
+
+<Example name="hello" hideCode />
+
+Pick your environment below. Not installed yet? See [Installation](/docs/installation).
 
 ## Node.js
+
+Draw a picture and write it to a PNG file:
 
 ```ts
 import { NodeCanvasAdapter } from "@nmmty/adapter-node";
@@ -21,7 +33,7 @@ scene.load(
     layout: { width: 600, height: 300, justifyContent: "center", alignItems: "center" },
   }).add(
     new Morph({
-      color: "#7c3aed",
+      color: "#3b82f6",
       size: { width: 600, height: 300, radius: { all: 24 } },
       layout: { position: "absolute", top: 0, left: 0 },
     }),
@@ -37,9 +49,11 @@ scene.load(
 await new Exporter(scene).export("png", { name: "hello", saveAsFile: true });
 ```
 
-This writes `hello.png`. Without `saveAsFile`, `export` resolves to a `Buffer` you can send over HTTP or upload.
+This writes `hello.png`. Without `saveAsFile`, `export` resolves to a `Buffer` that you can send over HTTP or upload somewhere.
 
 ## Browser
+
+Draw onto a `<canvas>` that is already on the page:
 
 ```ts
 import { BrowserCanvasAdapter } from "@nmmty/adapter-browser";
@@ -55,9 +69,11 @@ scene.load(
 await scene.renderFrame(0);
 ```
 
-`renderFrame(time)` draws the scene at a point on the timeline, in seconds. For a static picture, `0` is all you need.
+`renderFrame(time)` draws the scene at a point on the timeline, in seconds. For a still picture, `0` is all you need.
 
 ## React
+
+`<Scene>` is a component, and layers are components too. It draws on mount and again whenever its children change:
 
 ```tsx
 import { Group, Morph, Scene, Text } from "@nmmty/adapter-react";
@@ -67,7 +83,7 @@ export function Hello() {
     <Scene width={480} height={160}>
       <Group layout={{ width: 480, height: 160, justifyContent: "center", alignItems: "center" }}>
         <Morph
-          color="#7c3aed"
+          color="#3b82f6"
           size={{ width: 480, height: 160, radius: { all: 24 } }}
           layout={{ position: "absolute", top: 0, left: 0 }}
         />
@@ -83,14 +99,21 @@ export function Hello() {
 }
 ```
 
-<Example name="hello" hideCode />
-
-`<Scene>` draws once on mount and redraws whenever its children change. See the [React guide](/docs/react).
-
 ## What just happened
 
 - A **`Scene`** owns a canvas (made by the adapter) and a tree of layers.
-- **`Group`** is a container. Together with the `layout` prop it positions its children with flexbox.
-- **`Morph`** draws a (rounded) rectangle; **`Text`** draws text. Their props are plain objects, so a scene is easy to generate from data.
+- **`Group`** is a container. With the `layout` prop it positions its children with flexbox. Here it centres the text.
+- **`Morph`** draws a (rounded) rectangle and **`Text`** draws text. Their props are plain objects, so a scene is easy to generate from data.
+- The background `Morph` has `position: "absolute"`, so it ignores the flow and sits in the corner while the text is centred.
 
-Continue with [Core concepts](/docs/core-concepts).
+## Make it yours
+
+Because the picture is just data, changing the data changes the picture. Here the same scene reads its radius, colour and text from React state:
+
+<Example name="reactive" caption="Move the sliders and type in the box: the whole scene is drawn again." />
+
+## Where next
+
+- [Core concepts](/docs/core-concepts): scenes, layers, coordinates and units.
+- [Layout](/docs/layout): flexbox, the way you know it.
+- [Animation](/docs/animation): move anything.

@@ -1,9 +1,11 @@
 ---
 title: "Images, lines and paths"
-summary: "Image, lines and curves, polygons and Path2D."
-updatedAt: "2026-10-09T12:00:00.000Z"
+summary: "Images with rounded corners and placeholders, lines and curves, polygons and arbitrary paths."
+updatedAt: "2026-12-01T12:00:00.000Z"
 navIcon: "code"
 ---
+
+<Example name="shapes" caption="Rounded and stroked rectangles, a circle, a polygon, a line and a Bézier curve." />
 
 ## Images
 
@@ -23,6 +25,8 @@ new Image({
 | Browser | URLs, data URLs, `ArrayBuffer` / typed arrays |
 
 The layer is drawn stretched to `size`; `radius` rounds the corners, so a square with a radius of half its side crops the image to a circle.
+
+<Example name="images" caption="Rounded corners, a circle, and what an image that cannot be loaded looks like." />
 
 ### When an image fails to load
 
@@ -65,14 +69,18 @@ new Quadratic({
 });
 ```
 
+Drag the sliders to see what a control point does. The curve leaves each end heading towards its control point, and the further away the point is, the longer it keeps that heading:
+
+<Example name="bezier" caption="A cubic Bézier: two end points and two control points." />
+
 ## Polygons
 
-`Polygon` draws a regular polygon with `count` sides on a circle of `radius`:
+`Polygon` draws a regular polygon with `count` sides that fits its `width` and `height`. `radius` rounds the corners (`0` is sharp):
 
 ```ts
 new Polygon({
   color: "#22c55e",
-  size: { width: 100, height: 100, radius: 50, count: 6 },
+  size: { width: 100, height: 100, count: 6, radius: 10 },
   position: { x: 310, y: 70 },
 });
 ```
@@ -87,6 +95,8 @@ new Path2D({ path2D: "M10 10 L50 10 L30 50 Z", color: "#ef4444" });
 new Path2D({ color: "#ef4444" }).moveTo(10, 10).lineTo(50, 10).lineTo(30, 50).closePath();
 ```
 
-Set `clipPath: true` to use the path as a clip region for what is drawn afterwards instead of filling it.
+<Example name="paths" caption="The same two paths, filled and outlined." />
 
-<Example name="shapes" caption="Rounded and stroked rectangles, a circle, a polygon, a line and a Bézier curve." />
+> A path is drawn **where its own coordinates are**. There is no `position`, because an SVG path string already has absolute numbers in it. To move a path, change the numbers, or give the layer a `transform`.
+
+Set `clipPath: true` to use the path as a clip region for what is drawn afterwards instead of filling it.

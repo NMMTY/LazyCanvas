@@ -748,7 +748,8 @@ export class BaseLayer<T extends IBaseLayerProps> implements IBaseLayer {
       ...data,
       centring: data.centring || Centring.Center,
       filter: data.filter || "",
-      opacity: data.opacity || 1,
+      // `0` is a valid opacity (a layer that fades in starts there), so only a missing one is replaced.
+      opacity: data.opacity ?? 1,
       transform: data.transform || {},
       globalComposite: data.globalComposite || "source-over",
     };

@@ -1,11 +1,11 @@
 ---
 title: "Text and fonts"
-summary: "Text: fonts, alignment, wrapping, letter spacing, per-range colors, vertical writing and font loading."
-updatedAt: "2026-10-09T12:00:00.000Z"
+summary: "Text: fonts, alignment, wrapping, letter spacing, per-range colours, vertical writing and font loading."
+updatedAt: "2026-12-01T12:00:00.000Z"
 navIcon: "code"
 ---
 
-<Example name="text" />
+<Example name="text" caption="Sizes, a highlighted word, letter spacing, wrapping and vertical text." />
 
 ## Text
 
@@ -19,6 +19,16 @@ new Text({
   position: { x: 20, y: 20 },
 });
 ```
+
+## Where the text goes
+
+`position` is **a point**, and the text hangs on it by two settings: `align` for left and right, `baseline` for up and down. Move the guide lines' point with the settings below and watch which part of the text sits on it:
+
+<Example name="text-playground" caption="The guide lines cross at the text's position." />
+
+> The default `baseline` is `alphabetic`, the line the letters stand on. That is why a text without a `baseline` looks higher than the same position of a `Morph`. Use `baseline: "top"` to position by the top edge, or `"middle"` to centre.
+
+## The props
 
 | Prop | Meaning |
 | --- | --- |
@@ -105,7 +115,7 @@ Weights are then available as `{ family: "Geist", weight: 600, … }`, and `Font
 
 ### Your own fonts as base64
 
-`pnpm --filter @nmmty/lazycanvas font` converts a folder of `.ttf`/`.otf` files named `{Family}-{Weight}` (for example `Inter-Bold.ttf`) into a module in the same shape as `Fonts`. Put the font files in a `fonts` folder next to the script, name them `{Family}-{Weight}` (for example `GeistMono-Black.ttf`) and run it:
+The font script in `packages/lazycanvas/scripts` converts `.ttf` and `.otf` files into base64 in the same shape as `Fonts`. Put the files in a `fonts` folder next to the script, name them `{Family}-{Weight}` (for example `GeistMono-Black.ttf`) and run it:
 
 ```bash
 tsx font-gen.ts

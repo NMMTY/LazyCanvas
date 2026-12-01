@@ -1,13 +1,15 @@
 ---
 title: "Core concepts"
-summary: "Scenes, layers, coordinates, units and how a frame is drawn."
-updatedAt: "2026-10-09T12:00:00.000Z"
+summary: "Scenes, layers, coordinates and units: the ideas everything else is built on."
+updatedAt: "2026-12-01T12:00:00.000Z"
 navIcon: "book"
 ---
 
+Four ideas are enough to read any LazyCanvas code: a **scene**, **layers** in a tree, **coordinates**, and **units**.
+
 ## Scene
 
-A `Scene` is a canvas plus a tree of layers plus a timeline.
+A `Scene` is a canvas, a tree of layers, and a timeline.
 
 ```ts
 const scene = new Scene(width, height, { adapter });
@@ -15,22 +17,24 @@ scene.load(root);            // add a root layer (usually a Group)
 await scene.renderFrame(0);  // draw the frame at t = 0 seconds
 ```
 
-- The `adapter` is **required**; it tells LazyCanvas how to create canvases, load images and register fonts in your environment. Without it the constructor throws an error that tells you what to install.
-- `renderFrame(time)` draws one frame. Frames are queued: calling it again before the previous frame finishes waits for it, so frames never interleave on the shared canvas.
-- `scene.getImageData()` returns the pixels, `scene.getLayer(id)` finds a layer by id, `scene.width` / `scene.height` give the size.
+- The `adapter` is **required**. It tells LazyCanvas how to create canvases, load images and register fonts where you run. Without it the constructor throws an error that says what to install.
+- `renderFrame(time)` draws one frame. Frames are queued: calling it again before the previous frame is done waits for it, so frames never mix on the shared canvas.
+- `scene.getImageData()` returns the pixels, `scene.getLayer(id)` finds a layer by id, and `scene.width` / `scene.height` give the size.
 
 ## Layers
 
 Everything you draw is a layer.
 
+<Example name="layers" caption="The eight things you can draw, and Group to put them in." />
+
 | Layer | Draws |
 | --- | --- |
-| `Morph` | A rectangle with per-corner radii: rectangles, rounded rectangles, circles. |
-| `Text` | Text — single or multi-line, horizontal or vertical. |
+| `Morph` | A rectangle with a radius for each corner: rectangles, rounded rectangles, circles. |
+| `Text` | Text: single or multi-line, horizontal or vertical. |
 | `Image` | A bitmap from a URL or bytes, optionally with rounded corners. |
 | `Line`, `Quadratic`, `Bezier` | Straight and curved lines. |
 | `Polygon` | A regular polygon. |
-| `Path2D` | An arbitrary path, from an SVG path string or built with `moveTo`/`lineTo`/… |
+| `Path2D` | Any path, from an SVG path string or built with `moveTo`/`lineTo`/… |
 | `Group` | A container. Holds other layers and lays them out. |
 
 Layers take a **props object**:
@@ -43,7 +47,7 @@ new Morph({
 });
 ```
 
-and, if you prefer chaining, also have fluent setters that return the layer:
+If you prefer chaining, they also have setters that return the layer:
 
 ```ts
 new Morph()
@@ -52,7 +56,7 @@ new Morph()
   .setPosition(100, 60);
 ```
 
-A second constructor argument carries the layer's identity: `new Morph(props, { id: "hero", visible: true, zIndex: 2 })`. Give a layer an `id` to find it later with `scene.getLayer("hero")`.
+A second constructor argument carries the identity of the layer: `new Morph(props, { id: "hero", visible: true, zIndex: 2 })`. Give a layer an `id` to find it later with `scene.getLayer("hero")`.
 
 ### Trees
 
@@ -62,35 +66,39 @@ A second constructor argument carries the layer's identity: `new Morph(props, { 
 new Group({ layout: { flexDirection: "row", gap: 8 } }).add(a, b, c);
 ```
 
-Children are drawn in order, lower `zIndex` first. A `Group` itself draws nothing — it exists to group and arrange.
+Children are drawn in order, lower `zIndex` first, so later layers are drawn on top of earlier ones. A `Group` draws nothing itself. It exists to group and to arrange.
 
-## Coordinates and units
+## Coordinates
 
-`position` is `{ x, y }` in canvas pixels, origin at the top-left. Any size or coordinate (a `ScaleType`) accepts:
+`position` is `{ x, y }` in canvas pixels. The origin is the **top-left** corner, `x` grows to the right and `y` grows **down**.
+
+What `position` points at on the layer is decided by `centring`. By default `Morph`, `Image`, `Polygon` and `Group` are **centred** on their `position`, so `{ x: 100, y: 60 }` is where the *middle* of the shape goes. Set `centring: "none"` to use the top-left corner instead.
+
+<Example name="coordinates" caption="The orange dot is position. Change centring to see which part of the rectangle sits on it." />
+
+Other `centring` values (`start`, `end`, `center-top`, `end-bottom`, …) pin other points. Lines and curves default to `none`, and text is anchored by its `align` and `baseline` instead: see [Text](/docs/text).
+
+## Units
+
+Anywhere a size or a coordinate is expected (a `ScaleType`), you can use more than pixels:
 
 | Value | Meaning |
 | --- | --- |
 | `120` | Pixels. |
-| `"50%"` | A percentage of the canvas (or of the layer, where a layer-relative value makes sense, such as a corner radius). |
-| `"vw"`, `"vh"`, `"vmin"`, `"vmax"` | The canvas width, height, smaller or larger side. |
+| `"50%"` | A percentage of the canvas, or of the layer where that makes sense, such as a corner radius. |
+| `"vw"`, `"vh"`, `"vmin"`, `"vmax"` | The canvas width, the height, the smaller or the larger side. |
 | `"link-w-<layerId>-<spacing>"`, `new Link()` | Tied to another layer's width, height, x or y, plus optional spacing. |
-| a `Signal<number>` | An animated value — see [Animation](/docs/animation). |
+| a `Signal<number>` | An animated value: see [Animation](/docs/animation). |
 
-### Centring
-
-By default `Morph`, `Image`, `Polygon` and `Group` are **centred** on their `position`: `{ x: 100, y: 60 }` is where the *middle* of the shape goes. Set `centring: "none"` to use the top-left corner instead, or pick `start`, `end`, `center-top`, `end-bottom`, … for finer control.
-
-Lines and curves default to `none`. Text is anchored by its `align` and `baseline` instead (see [Text](/docs/text)).
-
-<Example name="shapes" caption="centring: none puts the top-left corner at position." />
+<Example name="units" caption="A width in percent is a share of the canvas. A radius in percent is a share of the layer, so 50% makes a pill." />
 
 ## Layout or manual positioning
 
-Inside a `Group` with a `layout`, children are placed by the flexbox engine ([Layout](/docs/layout)). A child that has an explicit `position` and no `layout` of its own is placed by hand instead and does not take part in the flow — handy for backgrounds and animated elements.
+Inside a `Group` with a `layout`, children are placed by the flexbox engine ([Layout](/docs/layout)). A leaf layer that has an explicit `position` and no `layout` of its own is placed by hand instead and does not take part in the flow. That is handy for backgrounds and for animated elements. A `Group` is different: it always takes part in the flow of its parent. See [Layout](/docs/layout#rules-of-thumb).
 
 ## Render pipelines
 
-Behind `Scene` is a `LazyCanvas` that draws through a *render pipeline*. `Scene` always uses `ModernRenderPipeline`, which understands `layout`. The `ClassicRenderPipeline` (the default of the lower-level `LazyCanvas` class) ignores `layout` and is deprecated; it is kept for code migrating from 0.6. New code should use `Scene`.
+Behind `Scene` is a `LazyCanvas` that draws through a *render pipeline*. `Scene` always uses `ModernRenderPipeline`, which understands `layout`. The `ClassicRenderPipeline` (the default of the lower-level `LazyCanvas` class) ignores `layout` and is deprecated. It is kept for code that is moving over from 0.6. New code should use `Scene`.
 
 ## The lower-level LazyCanvas class
 
@@ -103,4 +111,4 @@ const canvas = new LazyCanvas(ModernRenderPipeline, { adapter }).create(400, 200
 canvas.manager.layers.add(layer);
 ```
 
-You need it for the JSON/YAML scene readers, `Pattern` sources made from another canvas, and for the managers (`canvas.manager.layers`, `.fonts`, `.layout`, `.render`).
+You need it for the JSON/YAML scene readers, for `Pattern` sources made from another canvas, and for the managers (`canvas.manager.layers`, `.fonts`, `.layout`, `.render`).

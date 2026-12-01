@@ -1,6 +1,7 @@
 "use client";
 
-import { Group, Morph, Scene } from "@nmmty/adapter-react";
+import { Group, Morph } from "@nmmty/adapter-react";
+import { Scene } from "./kit";
 import { Easing, all, createSignal } from "@nmmty/lazycanvas";
 import { useMemo } from "react";
 
@@ -32,7 +33,7 @@ export default function Animation() {
     >
       <Group>
         <Morph
-          color="#0f172a"
+          color="#18181b"
           size={{ width: 480, height: 120, radius: { all: 16 } }}
           position={{ x: 0, y: 0 }}
           centring="none"

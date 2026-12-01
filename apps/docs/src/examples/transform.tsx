@@ -1,6 +1,7 @@
 "use client";
 
-import { Group, Morph, Scene } from "@nmmty/adapter-react";
+import { Group, Morph } from "@nmmty/adapter-react";
+import { Scene } from "./kit";
 import { Transform, createSignal, loop } from "@nmmty/lazycanvas";
 import { useMemo } from "react";
 
@@ -14,8 +15,8 @@ export default function TransformExample() {
 
   return (
     <Scene
-      width={520}
-      height={170}
+      width={560}
+      height={180}
       animated
       onReady={(scene) =>
         scene.addAnimation(() =>
@@ -29,31 +30,31 @@ export default function TransformExample() {
       }
     >
       <Group>
-        <Morph color="#e2e8f0" size={{ width: 520, height: 170 }} position={{ x: 0, y: 0 }} centring="none" />
+        <Morph color="#18181b" size={{ width: 560, height: 180, radius: { all: 16 } }} position={{ x: 0, y: 0 }} centring="none" />
         {/* the same rotation around three different pivots */}
         <Morph
-          color="#6366f1"
+          color="#3b82f6"
           size={box}
-          position={{ x: 30, y: 40 }}
+          position={{ x: 40, y: 45 }}
           centring="none"
           transform={new Transform({ rotate: turn, origin: "top-left" })}
         />
         <Morph
-          color="#22c55e"
+          color="#e4e4e7"
           size={box}
-          position={{ x: 160, y: 40 }}
+          position={{ x: 170, y: 45 }}
           centring="none"
           transform={new Transform({ rotate: turn, origin: "center" })}
         />
         <Morph
-          color="#f59e0b"
+          color="#71717a"
           size={box}
-          position={{ x: 290, y: 40 }}
+          position={{ x: 300, y: 45 }}
           centring="none"
           transform={new Transform({ rotate: turn, origin: { x: "100%", y: "100%" } })}
         />
         {/* a whole transform as one animated value */}
-        <Morph color="#ef4444" size={box} position={{ x: 420, y: 40 }} centring="none" transform={pose} />
+        <Morph color="#f59e0b" size={box} position={{ x: 430, y: 45 }} centring="none" transform={pose} />
       </Group>
     </Scene>
   );

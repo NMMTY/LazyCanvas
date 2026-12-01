@@ -236,12 +236,13 @@ export class Morph extends BaseLayer<IMorphProps> {
     try {
       this.applyTransformAt(ctx, x, y, w, h);
       ctx.beginPath();
+      // `roundRect` and `rect` close their own path. A `closePath` after them would start a path of one point,
+      // which a stroke with a round cap draws as a dot.
       if (rad) {
         DrawUtils.roundedRect(ctx, x, y, w, h, rad);
       } else {
         ctx.rect(x, y, w, h);
       }
-      ctx.closePath();
 
       DrawUtils.drawShadow(ctx, this.props.shadow);
       DrawUtils.opacity(ctx, this.props.opacity);

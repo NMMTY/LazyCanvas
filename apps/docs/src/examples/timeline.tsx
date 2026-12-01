@@ -1,6 +1,7 @@
 "use client";
 
-import { Group, Morph, Scene } from "@nmmty/adapter-react";
+import { Group, Morph } from "@nmmty/adapter-react";
+import { Scene } from "./kit";
 import { Easing, createSignal, loop, stagger, timeline } from "@nmmty/lazycanvas";
 import { useMemo } from "react";
 
@@ -42,7 +43,7 @@ export default function TimelineExample() {
     >
       <Group>
         <Morph
-          color="#0f172a"
+          color="#18181b"
           size={{ width: 480, height: 190, radius: { all: 16 } }}
           position={{ x: 0, y: 0 }}
           centring="none"
@@ -51,7 +52,7 @@ export default function TimelineExample() {
           <Morph
             // biome-ignore lint/suspicious/noArrayIndexKey: a fixed list
             key={i}
-            color="#6366f1"
+            color="#3b82f6"
             opacity={glow}
             size={{ width: 40, height, radius: { all: 8 } }}
             position={{ x: 40 + i * 58, y: 50 }}

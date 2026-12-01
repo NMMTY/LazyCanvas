@@ -11,6 +11,11 @@ the project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html
 
 ## [Unreleased]
 
+### Fixed
+
+- **A layer with `opacity: 0` was drawn fully opaque** (`@nmmty/lazycanvas`): `0` was replaced by the default `1`, so a layer that starts invisible (a fade-in driven by a signal that begins at `0`) showed up at full strength on its first frame.
+- **A stroked `Morph` with a round `cap` had a dot at the start of its outline**: the path was closed a second time after `roundRect`, which left a path of one point that the round cap drew. `Image` clips no longer do that either.
+
 ## [1.3.0]
 
 `@nmmty/lazycanvas` 1.3.0 and `@nmmty/adapter-node` 1.1.1; `@nmmty/adapter-browser` and `@nmmty/adapter-react` are unchanged.

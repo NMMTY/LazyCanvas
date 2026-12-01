@@ -1,7 +1,7 @@
 ---
 title: "JSX"
 summary: "Write LazyCanvas scenes as JSX, with the classic or the automatic runtime."
-updatedAt: "2026-10-09T12:00:00.000Z"
+updatedAt: "2026-12-01T12:00:00.000Z"
 navIcon: "code"
 ---
 
@@ -29,7 +29,7 @@ import { Group, Morph, Scene, Text } from "@nmmty/lazycanvas";
 
 scene.load(
   <Group layout={{ flexDirection: "row", gap: 12, padding: 16 }}>
-    <Morph color="#7c3aed" layout={{ width: 80, height: 80 }} />
+    <Morph color="#3b82f6" layout={{ width: 80, height: 80 }} />
     <Text
       text="JSX"
       color="#111827"
@@ -56,6 +56,6 @@ with `"jsx": "react"` in `tsconfig.json`.
 - `id`, `visible` and `zIndex` are lifted out of the props and given to the layer as its identity.
 - Children become `.add(...)` calls. Falsy children (`false`, `null`, `undefined`) are skipped and arrays and fragments are flattened, so `{items.map(…)}` and `{cond && <… />}` work as you expect.
 - `ref` can be a callback or an object with `current`; it receives the created layer.
-- A lowercase `<group>` is the same as `<Group>`. Function components are called with their props and `children`, so you can write your own reusable pieces.
+- A lowercase `<group>` is the same as `<Group>`. Function components are called with their props and `children`, so you can write your own reusable pieces. (This is different from `<Scene>` in `@nmmty/adapter-react`, where a component of your own is not drawn.)
 
 This runtime is independent of React's: in a React app, use [`@nmmty/adapter-react`](/docs/react) for canvases, and keep `jsxImportSource` pointing at React.

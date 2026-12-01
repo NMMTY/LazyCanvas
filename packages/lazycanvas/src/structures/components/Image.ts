@@ -217,7 +217,6 @@ export class Image extends BaseLayer<IImageProps> {
       if (Object.keys(rad).length > 0) {
         ctx.beginPath();
         DrawUtils.roundedRect(ctx, x, y, w, h, rad);
-        ctx.closePath();
         ctx.clip();
       }
 

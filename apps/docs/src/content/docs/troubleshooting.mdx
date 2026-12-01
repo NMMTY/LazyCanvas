@@ -1,7 +1,7 @@
 ---
 title: "Troubleshooting"
 summary: "Solutions to the problems people run into: missing adapter, fonts, CORS, Yoga and bundler errors."
-updatedAt: "2026-10-09T12:00:00.000Z"
+updatedAt: "2026-12-01T12:00:00.000Z"
 navIcon: "book"
 ---
 
@@ -65,6 +65,18 @@ A canvas has one pixel per unit. Create the scene at the physical size and scale
 ## Frames look wrong when I call `renderFrame` in a loop
 
 Await each call, or let the scene queue them: frames are serialised, so overlapping calls render in order but each waits for the previous one. For animations, render at increasing times rather than at `0` repeatedly.
+
+## Some of my layers are missing, or are off the canvas
+
+Check these three things first.
+
+- **Several `Group`s in one root.** A `Group` always takes part in the layout of its parent, whatever its `position`. With no `layout`, groups stack up in a column and the ones below the first land outside the canvas. Give each group `layout={{ position: "absolute", top: 0, left: 0 }}`, or use leaf layers (`Morph`, `Text`, …) directly under the root.
+- **A component of your own in `<Scene>`.** React components and DOM elements are skipped without a warning. Only layers, `Group` and fragments are drawn. Call a plain function that returns layers instead of writing `<Card />`, or register a layer class with `registerLayer`. See [React](/docs/react).
+- **A `Path2D` with a `position`.** A path is drawn where its own coordinates are, so `position` does nothing. Change the numbers in the path, or give the layer a `transform`.
+
+## The text is higher (or lower) than I placed it
+
+`position` is the point the text hangs on, and by default that is the **baseline**, the line the letters stand on. Set `baseline: "top"` to position by the top edge, or `"middle"` to centre it on the point. See [Text](/docs/text#where-the-text-goes).
 
 ## Frames are slow, or slower after updating `@napi-rs/canvas`
 

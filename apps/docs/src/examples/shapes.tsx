@@ -1,20 +1,21 @@
 "use client";
 
-import { Bezier, Group, Line, Morph, Polygon, Scene } from "@nmmty/adapter-react";
+import { Bezier, Group, Line, Morph, Polygon } from "@nmmty/adapter-react";
+import { Scene } from "./kit";
 
 export default function Shapes() {
   return (
     <Scene width={520} height={220}>
       <Group>
         <Morph
-          color="#0f172a"
-          size={{ width: 520, height: 220 }}
+          color="#18181b"
+          size={{ width: 520, height: 220, radius: { all: 16 } }}
           position={{ x: 0, y: 0 }}
           centring="none"
         />
         {/* With a `stroke`, a layer is outlined instead of filled */}
         <Morph
-          color="#6366f1"
+          color="#3b82f6"
           size={{ width: 100, height: 100, radius: { all: 20 } }}
           stroke={{ width: 4 }}
           position={{ x: 20, y: 20 }}
@@ -27,20 +28,20 @@ export default function Shapes() {
           position={{ x: 140, y: 20 }}
           centring="none"
         />
-        {/* Regular polygon: `count` sides on a circle of `radius` */}
+        {/* A regular polygon: `count` sides, and `radius` rounds the corners */}
         <Polygon
           color="#22c55e"
-          size={{ width: 100, height: 100, radius: 50, count: 6 }}
+          size={{ width: 100, height: 100, radius: 10, count: 6 }}
           position={{ x: 310, y: 70 }}
         />
         <Line
-          color="#38bdf8"
+          color="#a1a1aa"
           filled={false}
           stroke={{ width: 4, cap: "round" }}
           position={{ x: 20, y: 150, endX: 240, endY: 200 }}
         />
         <Bezier
-          color="#f472b6"
+          color="#ef4444"
           stroke={{ width: 4 }}
           position={{ x: 260, y: 200, endX: 500, endY: 200 }}
           controlPoints={[

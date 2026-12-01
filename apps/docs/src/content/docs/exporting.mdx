@@ -1,11 +1,57 @@
 ---
 title: "Exporting"
-summary: "Export a scene to PNG, JPEG, WebP, APNG, JSON or YAML on Node.js, and encode frames in the browser."
-updatedAt: "2026-10-09T12:00:00.000Z"
+summary: "Get a picture out of a scene: PNG, JPEG, WebP and APNG on Node.js, a download in the browser, frames one at a time, and JSON or YAML."
+updatedAt: "2026-12-01T12:00:00.000Z"
 navIcon: "bolt"
 ---
 
-## Node.js: `Exporter`
+A scene draws onto a canvas. Exporting is getting what is on it out: to a file, to a response, to a download button, or frame by frame to a video encoder. How you do it depends on where you run.
+
+## In the browser
+
+The canvas is a real `<canvas>`, so you encode it the way you would any canvas. Here the card is drawn by `<Scene>` and the button saves what is on the canvas:
+
+<Example name="export-png" caption="toBlob on the canvas, and a link to download it." />
+
+There is no `Exporter` in the browser. Encode the canvas the browser's way, or ask the scene:
+
+```ts
+await scene.renderFrame(0);
+
+const dataUrl = scene.encode("png");       // data URL string
+const blob = await new Promise<Blob | null>((resolve) =>
+  (canvas as HTMLCanvasElement).toBlob(resolve, "image/webp", 0.9),
+);
+```
+
+`scene.encode(format)` encodes whatever is on the canvas now, without rendering again. For video-like output, `scene.renderAnimation(start, end, fps)` returns an array of PNG data URLs and `renderAnimationData` raw RGBA frames.
+
+If an image from another origin was drawn without CORS, the canvas is tainted and the browser refuses to export it. See [Troubleshooting](/docs/troubleshooting).
+
+## Frames of an animation
+
+An animation is a function of time, so a frame is a question: *what does it look like at this moment?* Ask for the moments you want, in any order:
+
+<Example name="filmstrip" noReplay caption="Six frames of one animation, each asked for by its time. There is no timer: renderFrame(t) is called six times." />
+
+```ts
+for (const time of [0, 0.2, 0.4, 0.6, 0.8, 1]) {
+  await scene.renderFrame(time);
+  const pixels = scene.getImageData();      // what the scene looks like at that time
+}
+```
+
+`scene.renderAnimation(start, end, fps)` and `scene.renderAnimationData(...)` return every frame at once, so a long clip needs more memory than a machine has (a minute at 60 fps at 1280 × 720 is over 13 GB). For anything long, `scene.frames()` hands the frames over **one at a time**:
+
+```ts
+for await (const { data, time } of scene.frames(0, 60, 30, { reuse: true })) {
+  await encoder.write(data);   // RGBA bytes; with `reuse` the same buffer is overwritten by the next frame
+}
+```
+
+`scene.getImageData(into)` copies the current frame into a buffer you pass in. Because the canvas draws lazily, an export of a scene with many shadows and blurs is faster with `bake: true`: see [Performance](/docs/performance).
+
+## On Node.js: `Exporter`
 
 `Exporter` lives in the Node.js-only entry point, so browser bundles never pull in `node:fs`.
 
@@ -36,18 +82,6 @@ Options:
 | `fps` | APNG only: frames per second. Default `60`. |
 
 `Exporter` accepts a `Scene` or the lower-level `LazyCanvas`. Animated PNG needs a `Scene`; see [Signals and animation](/docs/animation#playing-a-scene).
-
-## Frame by frame
-
-`scene.renderAnimation(start, end, fps)` and `scene.renderAnimationData(...)` return every frame at once, so a long clip needs more memory than a machine has (a minute at 60 fps at 1280 × 720 is over 13 GB). `scene.frames()` hands the frames over one at a time:
-
-```ts
-for await (const { data, time } of scene.frames(0, 60, 30, { reuse: true })) {
-  await encoder.write(data);   // RGBA bytes; with `reuse` the same buffer is overwritten by the next frame
-}
-```
-
-`scene.getImageData(into)` copies the current frame into a buffer you pass in. Because the canvas draws lazily, an export of a scene with many shadows and blurs is faster with `bake: true`: see [Performance](/docs/performance).
 
 ## Serving an image
 
@@ -80,20 +114,3 @@ const png = await new Exporter(canvas).export("png");
 ```
 
 The readers return a `LazyCanvas` with the layers already added. The in-memory equivalents, `JSONReader.read(object, opts)` and `YAMLReader.read(string, opts)`, are in the main entry point and work in the browser as well.
-
-## Browser
-
-There is no `Exporter` in the browser; encode the canvas the browser's way, or ask the scene:
-
-```ts
-await scene.renderFrame(0);
-
-const dataUrl = scene.encode("png");       // data URL string
-const blob = await new Promise<Blob | null>((resolve) =>
-  (canvas as HTMLCanvasElement).toBlob(resolve, "image/webp", 0.9),
-);
-```
-
-`scene.encode(format)` encodes whatever is on the canvas now, without rendering again. For video-like output, `scene.renderAnimation(start, end, fps)` returns an array of PNG data URLs and `renderAnimationData` raw RGBA frames.
-
-If an image from another origin was drawn without CORS, the canvas is tainted and the browser refuses to export it. See [Troubleshooting](/docs/troubleshooting).

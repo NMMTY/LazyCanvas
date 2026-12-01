@@ -1,13 +1,17 @@
 ---
 title: "Layout"
 summary: "Arrange layers with flexbox: direction, gap, padding, alignment and absolute positioning."
-updatedAt: "2026-10-09T12:00:00.000Z"
+updatedAt: "2026-12-01T12:00:00.000Z"
 navIcon: "code"
 ---
 
 Give any layer a `layout` prop and LazyCanvas arranges it with [Yoga](https://www.yogalayout.dev/), the flexbox engine behind React Native. If you know CSS flexbox you already know most of this.
 
 <Example name="layout" caption="Change the controls: the whole scene is laid out again." />
+
+<Example name="layout-grow" />
+
+<Example name="layout-nesting" />
 
 ## The container
 
@@ -54,7 +58,7 @@ The usual pattern for a card is a container with a background layer positioned a
 ```tsx
 <Group layout={{ width: 320, height: 96, justifyContent: "center", alignItems: "center" }}>
   <Morph
-    color="#7c3aed"
+    color="#3b82f6"
     size={{ width: 320, height: 96, radius: { all: 20 } }}
     layout={{ position: "absolute", top: 0, left: 0 }}
   />
@@ -65,7 +69,8 @@ The usual pattern for a card is a container with a background layer positioned a
 ## Rules of thumb
 
 - A `Group` **without** `flexDirection` stretches to fill its parent; a flex container (one with `flexDirection`) wraps its content unless you give it a size.
-- A child with an explicit `position` and **no** `layout` is *not* part of the flow — it is drawn exactly where you put it. Add any `layout` property to bring it back into the flow.
+- A leaf layer (`Morph`, `Text`, …) with an explicit `position` and **no** `layout` is *not* part of the flow. It is drawn exactly where you put it. Add any `layout` property to bring it back into the flow.
+- **A `Group` always takes part in the flow**, whatever its `position`. Several `Group`s in a plain root stack up in a column, and the ones below the first end up off the canvas. To put a group where you want it, give it `layout={{ position: "absolute", top: 0, left: 0 }}`, or use leaf layers.
 - Changing a layout prop (or a signal that feeds one) takes effect on the next `renderFrame`. The layout is only worked out again when something it depends on has changed — see below.
 - Yoga loads asynchronously the first time. `scene.renderFrame` waits for it, so the first frame is already laid out.
 

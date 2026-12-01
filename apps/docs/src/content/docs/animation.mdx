@@ -1,15 +1,17 @@
 ---
 title: "Signals and animation"
-summary: "Animate any layer prop with signals, tweens, easing and generator-based timelines."
-updatedAt: "2026-10-09T12:00:00.000Z"
+summary: "Animate any layer prop: signals, tweens, easing, springs, keyframes, a timeline, stagger and seeking to any moment."
+updatedAt: "2026-12-01T12:00:00.000Z"
 navIcon: "bolt"
 ---
 
-<Example name="animation" caption="Three signals, animated together, then back." />
+To animate something in LazyCanvas you do two things: put a **signal** where a plain value would go, and describe how the signal **changes over time**. The scene does the rest.
+
+<Example name="animation" caption="Three signals (position, colour and size) animated together, then back." />
 
 ## Signals
 
-A **signal** holds a value that layers read on every frame. Wherever a prop is a `ScaleType`, a color, or `opacity` / `text`, you can pass a signal instead of a plain value.
+A **signal** holds a value that layers read on every frame. Wherever a prop is a `ScaleType`, a colour, or `opacity` / `text`, you can pass a signal instead of a plain value.
 
 ```ts
 import { createSignal } from "@nmmty/lazycanvas";
@@ -34,17 +36,48 @@ new Morph({
 function* move() {
   yield* x.to(440, 1.2, { easing: Easing.easeInOutCubic });
 }
+
+scene.addAnimation(move);
 ```
 
-Colors tween through RGB by default; create the signal with `createSignal("#f00", { colorSpace: "hsl" })` to tween through HSL. Numbers, colors and `{ x, y }` points are interpolated; pass `interpolator` in the config for other types (without one a value snaps to the target at the end).
+Colours tween through RGB by default. Create the signal with `createSignal("#f00", { colorSpace: "hsl" })` to tween through HSL. Numbers, colours and `{ x, y }` points are interpolated. For other types pass `interpolator` in the config (without one, a value snaps to the target at the end).
 
-`Easing` has `linear`, `easeIn`/`easeOut`/`easeInOut` and the `Cubic`, `Quart`, `Quint`, `Sine`, `Expo`, `Circ`, `Back`, `Elastic` and `Bounce` families of each.
+### Easing
+
+An easing decides **how** the value gets there: at a steady pace, with a slow start, with an overshoot, with a bounce. Pick one and watch the square and the curve (time goes across, progress goes up):
+
+<Example name="easing" caption="The same move, 1.4 seconds long, with five different easings." />
+
+`Easing` has `linear`, `easeIn` / `easeOut` / `easeInOut` and the `Quad`, `Cubic`, `Quart`, `Quint`, `Sine`, `Expo`, `Circ`, `Back`, `Elastic` and `Bounce` families of each. Two helpers make easings of your own: `cubicBezier(0.4, 0, 0.2, 1)` like CSS, and `steps(4)`.
+
+## Composing
+
+Animations are generators, so you put them together with `yield*`:
+
+| Helper | Does |
+| --- | --- |
+| `all(a, b, …)` | Runs animations in parallel and waits for all. |
+| `chain(a, b, …)` | Runs them one after another. |
+| `waitFor(seconds)` | Pauses. |
+| `delay(seconds, a)` | Waits, then runs `a`. |
+| `loop(() => a, times?)` | Repeats; forever by default. |
+| `loopFor(() => a, seconds)` | Repeats until the time is up. |
+| `any(a, b, …)` | Runs in parallel until one finishes. |
+| `sequence`, `yoyo` | Value lists and ping-pong. |
+
+```ts
+scene.addAnimation(function* () {
+  yield* all(x.to(440, 1), color.to("#3b82f6", 1)); // together
+  yield* waitFor(0.3);                              // then a pause
+  yield* x.to(40, 1);                               // then back
+});
+```
 
 ## Springs
 
-`signal.spring(target, config)` moves a signal by physics instead of on a schedule. There is no duration: it runs until it settles.
+`signal.spring(target, config)` moves a signal by physics instead of on a schedule. There is no duration: it runs until it settles. Drag the sliders to feel the difference between stiff and loose, damped and bouncy:
 
-<Example name="springs" caption="Green: default spring. Orange: wobbly spring. Blue: keyframes." />
+<Example name="spring-playground" caption="stiffness pulls, damping takes energy out, mass makes it heavier." />
 
 ```ts
 yield* x.spring(300);                                  // default: smooth, no overshoot
@@ -52,18 +85,20 @@ yield* x.spring(300, "wobbly");                        // a preset
 yield* x.spring(300, { stiffness: 120, damping: 8 });  // your own
 ```
 
-`stiffness` pulls towards the target (higher is faster), `damping` takes energy out (lower bounces more), `mass` makes it heavier. The presets are `default`, `gentle`, `wobbly`, `stiff`, `snappy`, `slow` and `molasses`.
+The presets are `default`, `gentle`, `wobbly`, `stiff`, `snappy`, `slow` and `molasses`.
 
 - The motion is solved exactly, so it is identical at any frame rate, and scrubbing a scene back and forth gives the same picture.
-- A numeric signal that is already moving keeps its speed (`signal.velocity()`), so a spring that interrupts a tween or another spring continues smoothly. Pass `velocity` in the config to override it.
+- A numeric signal that is already moving keeps its speed (`signal.velocity()`), so a spring that interrupts a tween or another spring carries on smoothly. Pass `velocity` in the config to override it.
 - Colours and `{ x, y }` points work too: they are blended with the spring's motion, starting from rest.
 - "Settled" means within 0.1% of the distance and slower than 1% of the distance per second, so a small and a large move take the same time. Set `restDelta` and `restSpeed` for absolute limits.
 
-`Spring` lets you read the motion itself: `solveSpring(0, 100, "wobbly").position(0.3)`.
+`solveSpring(0, 100, "wobbly").position(0.3)` reads the motion itself.
 
 ## Keyframes
 
 `signal.keyframes(frames, options)` moves a signal through a list of values.
+
+<Example name="springs" caption="Green: the default spring. Orange: a wobbly spring. Blue: keyframes." />
 
 ```ts
 yield* x.keyframes([
@@ -86,9 +121,9 @@ yield* x.keyframes(
 
 `Keyframes` is also a plain function of time: `new Keyframes(frames).valueAt(0.7)` has no state, so you can sample it anywhere.
 
-Two helpers make easings: `cubicBezier(0.4, 0, 0.2, 1)` like CSS, and `steps(4)`.
-
 ## Timeline
+
+`timeline()` places animations on a shared clock. Each animation goes at a **position**, as in GSAP: after the previous one, with it, a little before it ends, or at a label.
 
 <Example name="timeline" caption="Seven bars staggered from the middle, with a dot and a glow placed on a timeline around them." />
 
@@ -124,6 +159,8 @@ Positions that depend on an end need to know how long the previous animation is.
 
 `stagger` runs animations side by side, each starting a little after the one before:
 
+<Example name="stagger" caption="The same twelve bars, started from the start, the middle, the edges, or at random." />
+
 ```ts
 yield* stagger(0.08, bars.map((height) => height.to(200, 0.5)));
 
@@ -141,9 +178,23 @@ yield* stagger({ each: 0.05, from: "center" }, dots, (opacity) => opacity.to(1, 
 
 `staggerDelays(count, options)` returns the delays if you want them yourself. A stagger knows its length, so it can go in a `timeline()`.
 
-## Playing, pausing and reversing
+## Time and seeking
 
-A scene can show **any** time in any order, so pause, reverse, speed and loops are only a matter of which time you ask for. `Playhead` does that arithmetic:
+Animations are not stepped. `signal.to()`, `spring()`, `keyframes()` and `waitFor()` put on the signal a description of its value as a function of time, and go to sleep until it is over. The scene wakes each animation at the exact moment it is due, and the value is worked out when a layer reads it. So the same animation gives the same values at 30, 60 or 144 fps, or at a time you made up, and a thousand tweens running at once cost nothing between the moments they start and end.
+
+That is what lets `scene.renderFrame(t)` accept **any** time, in any order. Try it: drag the time, or play, pause, reverse and change the speed.
+
+<Example name="scrub" noReplay caption="The scene is asked for a time, and draws that time. Nothing here is a timer inside the scene." />
+
+```ts
+await scene.renderFrame(2);    // plays up to 2 s
+await scene.renderFrame(0.5);  // back to 0.5 s: the same picture as playing from the start
+await scene.renderFrame(3);    // and on
+```
+
+### Playing, pausing and reversing
+
+Pause, reverse, speed and loops are only a matter of which time you ask for. `Playhead` does that arithmetic:
 
 ```ts
 import { Playhead } from "@nmmty/lazycanvas";
@@ -160,43 +211,9 @@ function frame(now: number) {
 requestAnimationFrame(frame);
 ```
 
-Going back uses the history the scene keeps (see below).
+### The history
 
-## Composing
-
-Animations are generators, so you compose them with `yield*`:
-
-| Helper | Does |
-| --- | --- |
-| `all(a, b, …)` | Runs animations in parallel and waits for all. |
-| `chain(a, b, …)` | Runs them one after another. |
-| `waitFor(seconds)` | Pauses. |
-| `delay(seconds, a)` | Waits, then runs `a`. |
-| `loop(() => a, times?)` | Repeats; forever by default. |
-| `loopFor(() => a, seconds)` | Repeats until the time is up. |
-| `any(a, b, …)` | Runs in parallel until one finishes. |
-| `sequence`, `yoyo` | Value lists and ping-pong. |
-| `signal.spring()`, `signal.keyframes()`, `timeline()`, `stagger()` | Physics, keyframes, a timeline with positions and staggered starts: see below. |
-
-```ts
-scene.addAnimation(function* () {
-  yield* all(x.to(440, 1), color.to("#3b82f6", 1));
-  yield* waitFor(0.3);
-  yield* x.to(40, 1);
-});
-```
-
-## Time and seeking
-
-Animations are not stepped. `signal.to()`, `spring()`, `keyframes()` and `waitFor()` put on the signal a description of its value as a function of time, and go to sleep until it is over; the scene wakes each animation at the exact moment it is due (when a tween ends, the next one in a `chain` starts at that same moment) and the value is worked out when a layer reads it. So the same animation gives the same values at 30, 60 or 144 fps, or at a time you made up, and a thousand tweens running at once cost nothing between the moments they start and end.
-
-`scene.renderFrame(t)` accepts **any** time, in any order. Going forward runs the animations; going back puts the signals back from a history the scene keeps while it plays:
-
-```ts
-await scene.renderFrame(2);    // plays up to 2 s
-await scene.renderFrame(0.5);  // back to 0.5 s: same picture as playing from the start
-await scene.renderFrame(3);    // and on
-```
+Going back works because the scene keeps a history of what happens to its signals while it plays.
 
 The history keeps ten minutes or a million recorded changes, whichever comes first. A change is a value being set or an animation starting or ending on a signal, so a tween that runs for ten minutes is two entries and the history of a scene with thousands of animated signals is still small. `new Scene(w, h, { adapter, history: { maxSeconds: 60, maxEntries: 5_000_000 } })` changes that, `history: false` turns it off (going back then throws). Only the signals the scene knows about are restored: those used as layer props, and those passed to `playAnimation`. Going back further than the history reaches throws an error that says so. A signal can be put back by hand with `signal.restore(value, velocity?)`, and `layer.listSignals()` lists the signals that drive a layer's props.
 

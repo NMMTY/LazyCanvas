@@ -46,3 +46,110 @@ tbody[class*="Table_tbody"] tr td[class*="Table_td"] {
   white-space: normal;
   overflow-wrap: break-word;
 }
+
+
+/* ---- Live examples ---------------------------------------------------- */
+
+/* The box an example is drawn in. A canvas wider than the box shrinks with it and keeps its proportions. */
+.lc-live {
+  position: relative;
+  width: 100%;
+  padding: 16px;
+  box-sizing: border-box;
+  border-radius: var(--radius-l, 16px);
+  border: 1px solid var(--neutral-alpha-medium, rgba(128, 128, 128, 0.25));
+  background: var(--surface-background, transparent);
+}
+
+.lc-live-stage {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+
+.lc-live canvas {
+  display: block;
+  max-width: 100%;
+  height: auto !important;
+}
+
+.lc-live-replay {
+  display: flex;
+  justify-content: center;
+  margin-top: 8px;
+}
+
+/* Controls above or below a canvas. */
+.lc-controls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 20px;
+  width: 100%;
+  justify-content: center;
+  align-items: center;
+  font-size: 0.8125rem;
+}
+
+.lc-controls label {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.lc-controls input[type="range"] {
+  width: 140px;
+  accent-color: var(--brand-solid-strong, #6366f1);
+}
+
+.lc-controls button {
+  font: inherit;
+  padding: 4px 12px;
+  border-radius: 999px;
+  border: 1px solid var(--neutral-alpha-medium, rgba(128, 128, 128, 0.35));
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+}
+
+.lc-controls button[aria-pressed="true"] {
+  background: var(--brand-solid-strong, #6366f1);
+  border-color: transparent;
+  color: #fff;
+}
+
+.lc-readout {
+  font-family: var(--font-code);
+  font-size: 0.75rem;
+  opacity: 0.7;
+}
+
+/* Code that is folded away until asked for. */
+.lc-code > summary {
+  cursor: pointer;
+  list-style: none;
+  padding: 6px 12px;
+  width: max-content;
+  border-radius: 999px;
+  border: 1px solid var(--neutral-alpha-medium, rgba(128, 128, 128, 0.25));
+  font-size: 0.8125rem;
+}
+
+.lc-code > summary::-webkit-details-marker {
+  display: none;
+}
+
+.lc-code[open] > summary {
+  margin-bottom: 8px;
+}
+
+.lc-controls .lc-input {
+  font: inherit;
+  padding: 4px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--neutral-alpha-medium, rgba(128, 128, 128, 0.35));
+  background: transparent;
+  color: inherit;
+  width: 150px;
+}

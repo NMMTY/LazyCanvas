@@ -1,6 +1,7 @@
 "use client";
 
-import { Group, Morph, Scene, Text } from "@nmmty/adapter-react";
+import { Group, Morph, Text } from "@nmmty/adapter-react";
+import { Scene } from "./kit";
 
 export default function Hello() {
   return (
@@ -8,7 +9,7 @@ export default function Hello() {
       <Group layout={{ width: 480, height: 160, justifyContent: "center", alignItems: "center" }}>
         {/* A background that ignores the flex flow */}
         <Morph
-          color="#7c3aed"
+          color="#18181b"
           size={{ width: 480, height: 160, radius: { all: 24 } }}
           layout={{ position: "absolute", top: 0, left: 0 }}
         />

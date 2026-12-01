@@ -1,7 +1,7 @@
 ---
 title: "Performance"
-summary: "Keep the frames cheap: the layer cache, baking what does not move, layout reuse, and why a frame that is not read costs almost nothing."
-updatedAt: "2026-11-23T12:00:00.000Z"
+summary: "Keep the frames cheap: baking what does not move, the layer cache, layout reuse, and why a frame that is not read costs almost nothing."
+updatedAt: "2026-12-01T12:00:00.000Z"
 navIcon: "bolt"
 ---
 
@@ -9,9 +9,9 @@ Most scenes are fast enough as they are. This page is for the ones that are draw
 
 ## A frame that is not read is not drawn
 
-`@napi-rs/canvas` records drawing commands and does the work when pixels are read: `getImageData`, `toBuffer`, `scene.getImageData()`, or drawing the canvas onto another one. So `await scene.renderFrame(t)` alone mostly measures the library and the recording of the commands. The shadows, blurs and text are paid for when the frame is read, which is what an export does.
+A canvas draws **lazily**. `@napi-rs/canvas` records the drawing commands and does the work when pixels are read: `scene.getImageData()`, `toBuffer`, or drawing the canvas onto another one. Browsers behave much the same way. So `await scene.renderFrame(t)` on its own mostly measures the library and the recording of the commands. The shadows, blurs and text are paid for when the frame is **read**, which is what an export does.
 
-When you measure, **read the pixels after every frame**, or you will be looking at the cheap half:
+When you measure, read the pixels after every frame, or you will be looking at the cheap half:
 
 ```ts
 const start = performance.now();
@@ -35,40 +35,35 @@ const scene = new Scene(1280, 720, { adapter, bake: true });
 
 ## Baking what does not move
 
-A template is mostly things that never change (a background, cards with shadows, labels) and a few that do. Drawing the static part again on every frame is where an export spends its time: shadows, blurs and text are paid for each time. With `bake`, the layers that stay the same from one frame to the next are drawn once onto a picture of their own, and the picture is copied from then on:
+A template is mostly things that never change (a background, cards with shadows, labels) and a few that do. Drawing the static part again on every frame is where an export spends its time. With `bake`, the layers that stay the same from one frame to the next are drawn **once** onto a picture of their own, and the picture is copied from then on.
 
-```ts
-const scene = new Scene(1280, 720, { adapter, bake: true });
-```
+Nothing has to be declared. The scene looks at what each layer looks like in every frame (its props after layout and animation, and the transform it is drawn under). A layer that is animated, or that you change in place, is drawn as before, and the layers around it are baked in runs.
 
-Nothing has to be declared. The scene looks at what each layer looks like in every frame (its props after layout and animation, and the transform it is drawn under), so a layer that is animated, or that you change in place, is simply drawn as before and the layers around it are baked in runs. What you save depends on what the static part costs: on a 1280×720 template of 140 layers with 24 shadows and 12 blurs, a frame that took about 170 ms to draw and read back takes about 4 ms.
+Try it on your own machine. This is a 960 × 540 template of 81 layers (15 cards with shadows and text, 12 blurred shapes) with 8 moving dots on top, and every frame is read back:
 
-It is cautious about what it bakes:
+<Example name="bake-bench" noReplay caption="Results depend on the browser and the machine. Your numbers are the ones that matter." />
 
-- A run is baked after it has been the same for 2 frames, and only if drawing it costs clearly more than copying the picture (measured once per run). A few cheap rectangles are left alone.
+On the machine we use for the benchmarks (Node.js 22, `@napi-rs/canvas` 1.2.0), frames **read back** at 1280 × 720 and 1920 × 1080:
+
+| Scene | Without `bake` | With `bake: true` |
+| --- | ---: | ---: |
+| `template`: 141 layers, 24 shadows, 12 blurs, 8 animated | 80 ms | **2.5 ms** |
+| `complex`: 1141 layers, 600 of them animated, blur and shadows | 330 ms | **14 ms** |
+
+### What it is careful about
+
+- A run is baked after it has been the same for 2 frames, and only if drawing it costs clearly more than copying the picture. That is measured once per run, so a few cheap rectangles are left alone.
 - Layers with a `globalComposite` other than `source-over`, `clipPath` layers, layers holding a `Link` or binary data, and layers with `bake: false` are always drawn.
-- A picture is the size of the canvas (3.5 MB at 1280×720); `bake: { maxBytes, maxEntries }` limit how many are kept, and `scene.bakeStats()` tells what happened.
+- A picture is the size of the canvas (3.5 MB at 1280 × 720). `bake: { maxBytes, maxEntries }` limit how many are kept, and `scene.bakeStats()` tells what happened.
 - Translucent layers are blended with each other before they are blended with what is under them, which can move a pixel by a rounding step (at most 3 of 255 in our tests).
 - A layer in a baked run is not drawn on the frames where its picture is copied, so `layer.bounds()` and the like keep what they were when it was last drawn.
-
-Rendering one still frame gains nothing: it is for a scene that is drawn again and again (an export, a live preview).
+- Rendering one still frame gains nothing. It is for a scene that is drawn again and again.
 
 `bake` and `cache` are both cleared when you add a font (`scene.lazyCanvas.manager.fonts.add(...)`), since text looks different afterwards. `scene.clearCache()` clears them by hand.
 
-### How much it saves
-
-On a 1280 × 720 template of 141 layers (24 shadows, 12 blurs, a lot of text) with 8 layers animated on top, with the pixels read after every frame:
-
-| | per frame |
-| --- | ---: |
-| without `bake` | 166 ms |
-| with `bake: true` | 4.3 ms |
-
-A scene that is mostly animated has little to bake and is left alone: the cost of looking is a hash of every layer's props, a few microseconds per layer.
-
 ## The layout is not recomputed for nothing
 
-A `Group` with a `layout` is only measured again when its layers, their `layout` rules, the measured size of its text or the canvas size changed. `scene.lazyCanvas.manager.layout.stats` counts passes and skips, and `manager.layout.reuse = false` turns it off. See [Layout](/docs/layout).
+A `Group` with a `layout` is measured again only when its layers, their `layout` rules, the measured size of its text or the canvas size changed. `scene.lazyCanvas.manager.layout.stats` counts the passes and the skips, and `manager.layout.reuse = false` turns it off. See [Layout](/docs/layout).
 
 ## Exporting without keeping every frame
 
@@ -84,11 +79,25 @@ for await (const { data, time } of scene.frames(0, 60, 30, { reuse: true })) {
 
 ## Blur is slow on `@napi-rs/canvas` 1.2.0
 
-LazyCanvas needs `@napi-rs/canvas` **1.2.0** or newer, because 1.0.0 leaked a hundred bytes of native memory on every call into the canvas. In 1.2.0, a `filter: "blur(...)"` on a layer is much more expensive than it was (in a test on 12 small layers, 1.3 ms with 1.0.0 and 145 ms with 1.2.0), and shadows are cheaper. A scene full of blurred layers is where `bake` and `cache` pay off most: a blurred layer that does not change is drawn once.
+LazyCanvas needs `@napi-rs/canvas` **1.2.0** or newer, because 1.0.0 leaked about a hundred bytes of native memory on every call into the canvas. In 1.2.0 a `filter: "blur(...)"` on a layer costs a lot more than it did (in a test on 12 small layers, 1.3 ms with 1.0.0 and 145 ms with 1.2.0), and shadows are cheaper. A scene full of blurred layers is where `bake` and `cache` pay off most: a blurred layer that does not change is drawn once.
+
+## What got faster in 1.3
+
+Measured against the previous version on the same machine, without reading the pixels (the work of the library itself), median of five rounds:
+
+| Scene | Before | Now | |
+| --- | ---: | ---: | ---: |
+| `simple`: 5 layers | 0.19 ms | 0.13 ms | −31% |
+| `medium`: 109 layers, 72 signals | 1.62 ms | 1.14 ms | −30% |
+| `complex`: 1141 layers, 1800 signals | 16.5 ms | 10.8 ms | −35% |
+| `layout`: 300 flex boxes | 5.35 ms | 1.69 ms | −68% |
+| `layout-mixed`: flex layout with animated layers over it | 7.84 ms | 2.94 ms | −63% |
+| the animation engine, 1000 tweens | 0.113 ms | 0.055 ms | −51% |
+| the animation engine, 5000 tweens | 0.746 ms | 0.256 ms | −66% |
 
 ## Writing a layer of your own
 
-`draw` may return nothing (when it is done at once) or a promise (when it has to wait for something, such as an image). The built-in layers draw without creating a promise; an `async draw` still works, but every call allocates one, and a frame draws thousands of layers.
+`draw` may return nothing (when it is done at once) or a promise (when it has to wait for something, such as an image). The built-in layers draw without creating a promise. An `async draw` still works, but every call allocates one, and a frame draws thousands of layers.
 
 ## Measuring
 

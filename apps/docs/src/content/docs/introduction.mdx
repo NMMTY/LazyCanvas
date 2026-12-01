@@ -1,22 +1,60 @@
 ---
 title: "Introduction"
-summary: "What LazyCanvas is, how its packages fit together and when to use it."
-updatedAt: "2026-10-09T12:00:00.000Z"
+summary: "What LazyCanvas is, what you can build with it and how its packages fit together."
+updatedAt: "2026-12-01T12:00:00.000Z"
 navIcon: "book"
 ---
 
-LazyCanvas turns a **description of a picture** into pixels. You describe layers — rounded rectangles, text, images, paths — arrange them with flexbox, optionally animate their properties, and LazyCanvas draws them onto a canvas.
+LazyCanvas turns a **description of a picture** into pixels. You say what the layers are (rounded rectangles, text, images, lines), where they go, and how they move. LazyCanvas draws them.
 
-The same description renders on **Node.js** (to a PNG, JPEG, WebP or animated PNG), in the **browser**, and in **React** as a component.
+The same description renders on **Node.js** (to a PNG, JPEG, WebP or animated PNG), in the **browser**, and in **React** as a component. Everything on this page is drawn by LazyCanvas, live in your browser.
+
+<Example name="gallery" caption="A card: rounded rectangles, text and a gradient." />
+
+## What it is good at
+
+LazyCanvas is for pictures that are **made from data**: a profile card, a certificate, a chart, a social preview image, a short animation. You describe the picture once, and a different name, number or colour gives you a different picture.
+
+<Grid columns="2" gap="12" marginTop="12" marginBottom="16" s={{ columns: 1 }}>
+  <Card padding="16" radius="l" direction="column" gap="8" border="neutral-alpha-medium" fillWidth>
+    <Text variant="heading-strong-m">Generate images</Text>
+    <Text onBackground="neutral-weak">On a server, build a PNG per user, per order or per post, with real flexbox layout and text wrapping.</Text>
+  </Card>
+  <Card padding="16" radius="l" direction="column" gap="8" border="neutral-alpha-medium" fillWidth>
+    <Text variant="heading-strong-m">Animate with code</Text>
+    <Text onBackground="neutral-weak">Tweens, springs, keyframes and timelines drive any property, and you can render any moment of the animation, in any order.</Text>
+  </Card>
+  <Card padding="16" radius="l" direction="column" gap="8" border="neutral-alpha-medium" fillWidth>
+    <Text variant="heading-strong-m">Draw in React</Text>
+    <Text onBackground="neutral-weak">A <code>&lt;Scene&gt;</code> with layer components that redraws when your state changes, like the examples on this site.</Text>
+  </Card>
+  <Card padding="16" radius="l" direction="column" gap="8" border="neutral-alpha-medium" fillWidth>
+    <Text variant="heading-strong-m">Export video frames</Text>
+    <Text onBackground="neutral-weak">Render a scene frame by frame to an animated PNG, or stream the raw pixels into an encoder.</Text>
+  </Card>
+</Grid>
+
+## The layers
+
+Everything you draw is a **layer**, and layers go into a **Group**:
+
+<Example name="layers" caption="Morph, Text, Image, Polygon, Line, Quadratic, Bezier and Path2D. Each is a few lines." />
+
+## Your first scene
+
+This is the whole thing: a `Scene`, a layer tree, and a draw.
 
 <Example name="hello" caption="This canvas is rendered live by @nmmty/adapter-react. The code below it is the code that runs." />
 
+Not React? The [Quick start](/docs/quick-start) shows the same scene on Node.js and in a plain browser page.
+
 ## Why LazyCanvas
 
-- **Declarative.** Describe *what* to draw. Layers are plain objects (or JSX), so a scene is easy to build from data — a profile card, a certificate, a chart, a social image.
+- **Declarative.** Describe *what* to draw. Layers are plain objects (or JSX), so a scene is easy to build from data.
 - **Real layout.** Layers can be laid out with the [Yoga](https://www.yogalayout.dev/) flexbox engine: `flexDirection`, `gap`, `padding`, `justifyContent`, `alignItems`, absolute positioning.
-- **Reactive and animated.** Props accept *signals*. Animate them with generator functions and tweens — `all`, `chain`, `loop`, easing — or let React state drive them.
+- **Reactive and animated.** Props accept *signals*. Animate them with generator functions and tweens, springs, keyframes and timelines, or let React state drive them.
 - **One core, many environments.** The core never touches a concrete canvas. An *adapter* plugs in `@napi-rs/canvas` on Node.js or the native `<canvas>` in the browser.
+- **Fast when it matters.** Layers that never change can be [baked](/docs/performance) into one picture, and long exports stream frame by frame.
 - **Typed.** Everything ships with TypeScript declarations, ESM and CommonJS builds.
 
 ## The packages
@@ -31,7 +69,29 @@ The same description renders on **Node.js** (to a PNG, JPEG, WebP or animated PN
 
 ## Where to go next
 
-- [Installation](/docs/installation) — pick the packages for your environment.
-- [Quick start](/docs/quick-start) — your first scene on Node.js, in the browser and in React.
-- [Core concepts](/docs/core-concepts) — scenes, layers, coordinates and units.
-- Coming from 0.6? Read the [migration guide](/docs/migration-from-0.6).
+<Grid columns="3" gap="12" marginTop="12" marginBottom="16" s={{ columns: 1 }}>
+  <Card href="/docs/installation" padding="16" radius="l" direction="column" gap="4" border="neutral-alpha-medium" fillWidth>
+    <Text variant="heading-strong-s">Installation</Text>
+    <Text variant="body-default-s" onBackground="neutral-weak">Pick the packages for your environment.</Text>
+  </Card>
+  <Card href="/docs/quick-start" padding="16" radius="l" direction="column" gap="4" border="neutral-alpha-medium" fillWidth>
+    <Text variant="heading-strong-s">Quick start</Text>
+    <Text variant="body-default-s" onBackground="neutral-weak">Your first scene, on Node.js, in the browser and in React.</Text>
+  </Card>
+  <Card href="/docs/core-concepts" padding="16" radius="l" direction="column" gap="4" border="neutral-alpha-medium" fillWidth>
+    <Text variant="heading-strong-s">Core concepts</Text>
+    <Text variant="body-default-s" onBackground="neutral-weak">Scenes, layers, coordinates and units.</Text>
+  </Card>
+  <Card href="/docs/animation" padding="16" radius="l" direction="column" gap="4" border="neutral-alpha-medium" fillWidth>
+    <Text variant="heading-strong-s">Animation</Text>
+    <Text variant="body-default-s" onBackground="neutral-weak">Signals, springs, keyframes and a timeline.</Text>
+  </Card>
+  <Card href="/docs/performance" padding="16" radius="l" direction="column" gap="4" border="neutral-alpha-medium" fillWidth>
+    <Text variant="heading-strong-s">Performance</Text>
+    <Text variant="body-default-s" onBackground="neutral-weak">Make a scene that is drawn again and again cheap.</Text>
+  </Card>
+  <Card href="/docs/migration-from-0.6" padding="16" radius="l" direction="column" gap="4" border="neutral-alpha-medium" fillWidth>
+    <Text variant="heading-strong-s">Coming from 0.6?</Text>
+    <Text variant="body-default-s" onBackground="neutral-weak">What changed, and how to move over.</Text>
+  </Card>
+</Grid>

@@ -1,0 +1,54 @@
+---
+title: "Examples"
+summary: "Cards from a real project, rebuilt with LazyCanvas: a rank card, a balance card, a level-up card and a profile card."
+updatedAt: "2026-12-01T12:00:00.000Z"
+navIcon: "code"
+---
+
+These cards come from [Amelia](https://github.com/hitomihiumi/Amelia), a Discord bot that draws them with LazyCanvas for its members. They are redrawn here with plain flat colours so that the layout is easy to read. Everything is flexbox: no card has a single hand-placed coordinate except the background shapes.
+
+Each card is a **tree**: a `Morph` as the card, `Group`s as rows and columns, `Text` as the leaves. Open the code to see it.
+
+## Rank card
+
+A row with an avatar and a column. In the column, a name, a line with a username and a pill, and a progress bar. The bar is a `Morph` that holds its fill (taken out of the flow with `position: "absolute"`) and two labels.
+
+<Example name="card-rank" caption="Drag the xp slider: the fill grows, the text changes, the layout stays." />
+
+## Balance card
+
+A column with `justifyContent: "space-between"`, so the balance sits at the top and the card number at the bottom whatever their heights are.
+
+<Example name="card-balance" />
+
+## Level-up card
+
+Two hexagons (a `Polygon` with a `stroke` is drawn as an outline) and an arrow. A `Group` with `alignItems` and `justifyContent` set to `center` puts the number in the middle of its hexagon.
+
+<Example name="card-level" caption="Change the level: the numbers are text, so nothing else needs to move." />
+
+## Profile card
+
+A header, then two panels side by side. The biography wraps inside a box: `multiline` plus a `size` is all it takes.
+
+<Example name="card-profile" />
+
+## On a server
+
+On Node.js the same card is a few lines more: create the scene with `NodeCanvasAdapter`, `load` the tree, and export it.
+
+```ts
+import { NodeCanvasAdapter } from "@nmmty/adapter-node";
+import { Scene } from "@nmmty/lazycanvas";
+import { Exporter } from "@nmmty/lazycanvas/node";
+
+const adapter = new NodeCanvasAdapter();
+
+export async function renderCard(root: Group): Promise<Buffer> {
+  const scene = new Scene(560, 200, { adapter });
+  scene.load(root);
+  return (await new Exporter(scene).export("png")) as Buffer;
+}
+```
+
+One adapter is enough for a whole process: it holds no state of its own except the font registry. A `Scene` holds its layers, so make one per card.

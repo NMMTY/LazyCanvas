@@ -55,6 +55,7 @@ export class DrawUtils {
     ctx.arcTo(x + w, y + h, x + w / 2, y + h, bottomRight);
     ctx.arcTo(x, y + h, x, y + h / 2, bottomLeft);
     ctx.arcTo(x, y, x + w / 2, y, topLeft);
+    ctx.closePath();
   }
 
   static opacity(ctx: ICanvasRenderingContext2D, opacity: number | Signal<number> = 1) {

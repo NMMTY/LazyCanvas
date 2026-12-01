@@ -41,9 +41,18 @@ navIcon: "learn"
 
 ### Adding a live example
 
-1. Create `src/examples/<name>.tsx`: a `"use client"` component that renders a `<Scene>`.
-2. Register it in `src/examples/index.ts`.
-3. Use it in a guide with `<Example name="<name>" />` (add `hideCode` to show only the result). The code shown on the page is the file itself, so it cannot drift from what runs.
+1. Create `src/examples/<name>.tsx`: a `"use client"` component that renders a `<Scene>` (import it from `./kit`, see below).
+2. Register it by running the generator or adding it to `src/examples/index.ts`.
+3. Use it in a guide with `<Example name="<name>" caption="…" />`. The code shown on the page is the file itself, so it cannot drift from what runs. Long code is folded behind a button; `fold` forces that, `hideCode` shows only the result, and `noReplay` leaves out the replay button of an animated example.
+
+Things to know:
+
+- **`./kit` has the `Scene` for the examples.** It is the `<Scene>` of `@nmmty/adapter-react` drawn at the pixel ratio of the screen (the canvas is twice as big and everything in it is scaled), so that a canvas is sharp on a high-density display. The page shows it as `<Scene>` from the package: `Example.tsx` rewrites the import. Percentages are of the canvas, so an example that uses them passes `pixelRatio={1}` (that prop is also left out of the shown code).
+- **`./ui` has the sliders, buttons and text box** (`Range`, `Choice`, `Action`, `TextInput`, `Controls`). The page shows an import of it as a comment, because it is not part of LazyCanvas.
+- **Draw with a single root `Group` and leaf layers.** A `Group` takes part in the layout of its parent, so several of them in a plain root stack up. Your own React components inside `<Scene>` are not drawn: use plain functions that return layers.
+- **Canvases shrink with their box** (`.lc-live canvas { max-width: 100%; height: auto }`), so an example should look right at 390 px as well as 1280 px. Check it in the browser at both, with the sliders at their ends.
+- **MDX here does not run `{…}` expressions** (`blockJS`): `<Example replay={false} />` does nothing. Use string or bare attributes.
+- **Style:** flat colours, one accent (`#3b82f6`), neutral greys (`#18181b`, `#27272a`, `#a1a1aa`). No gradients unless the page is about gradients.
 
 ## Notes on Once UI 2
 

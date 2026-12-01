@@ -16,9 +16,10 @@
     "react": 12,
     "jsx": 13,
     "exporting": 14,
-    "adapters": 15,
-    "bundlers": 16,
-    "troubleshooting": 17,
-    "migration-from-0.6": 18
+    "examples": 15,
+    "adapters": 16,
+    "bundlers": 17,
+    "troubleshooting": 18,
+    "migration-from-0.6": 19
   }
 }
