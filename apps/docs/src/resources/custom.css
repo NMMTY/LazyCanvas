@@ -81,75 +81,99 @@ tbody[class*="Table_tbody"] tr td[class*="Table_td"] {
   margin-top: 8px;
 }
 
-/* Controls above or below a canvas. */
+/* The controls under a canvas: a name on the left, the control on the right, every row alike. */
 .lc-controls {
   display: flex;
-  flex-wrap: wrap;
-  gap: 8px 20px;
-  width: 100%;
-  justify-content: center;
+  flex-direction: column;
   align-items: center;
+  gap: 10px;
+  width: 100%;
   font-size: 0.8125rem;
 }
 
-.lc-controls label {
-  display: inline-flex;
+.lc-row {
+  display: grid;
+  grid-template-columns: 7.5rem minmax(0, 1fr);
   align-items: center;
-  gap: 8px;
+  column-gap: 14px;
+  width: 100%;
+  max-width: 480px;
+}
+
+/* A row with no name: what is in it is centred. */
+.lc-row.lc-bare {
+  grid-template-columns: minmax(0, 1fr);
+  justify-items: center;
+}
+
+.lc-name {
+  text-align: right;
+  opacity: 0.75;
+}
+
+.lc-field {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.lc-pills {
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.lc-bare .lc-pills {
+  justify-content: center;
 }
 
 .lc-controls input[type="range"] {
-  width: 140px;
-  accent-color: var(--brand-solid-strong, #6366f1);
+  flex: 1 1 auto;
+  min-width: 90px;
+  accent-color: #3b82f6;
 }
 
 .lc-controls button {
   font: inherit;
   padding: 4px 12px;
   border-radius: 999px;
-  border: 1px solid var(--neutral-alpha-medium, rgba(128, 128, 128, 0.35));
+  border: 1px solid var(--neutral-alpha-medium, rgba(128, 128, 128, 0.4));
   background: transparent;
   color: inherit;
   cursor: pointer;
 }
 
+/* The chosen one: a fixed accent, so that the text is readable in the light theme and in the dark one. */
 .lc-controls button[aria-pressed="true"] {
-  background: var(--brand-solid-strong, #6366f1);
-  border-color: transparent;
-  color: #fff;
-}
-
-.lc-readout {
-  font-family: var(--font-code);
-  font-size: 0.75rem;
-  opacity: 0.7;
-}
-
-/* Code that is folded away until asked for. */
-.lc-code > summary {
-  cursor: pointer;
-  list-style: none;
-  padding: 6px 12px;
-  width: max-content;
-  border-radius: 999px;
-  border: 1px solid var(--neutral-alpha-medium, rgba(128, 128, 128, 0.25));
-  font-size: 0.8125rem;
-}
-
-.lc-code > summary::-webkit-details-marker {
-  display: none;
-}
-
-.lc-code[open] > summary {
-  margin-bottom: 8px;
+  background: #3b82f6;
+  border-color: #3b82f6;
+  color: #ffffff;
 }
 
 .lc-controls .lc-input {
   font: inherit;
   padding: 4px 10px;
   border-radius: 8px;
-  border: 1px solid var(--neutral-alpha-medium, rgba(128, 128, 128, 0.35));
+  border: 1px solid var(--neutral-alpha-medium, rgba(128, 128, 128, 0.4));
   background: transparent;
   color: inherit;
-  width: 150px;
+  width: 100%;
+  max-width: 200px;
 }
+
+.lc-readout {
+  font-family: var(--font-code);
+  font-size: 0.75rem;
+  opacity: 0.8;
+  min-width: 5ch;
+  text-align: right;
+  white-space: nowrap;
+}
+
+/* The code of an example, shown under it. A long one scrolls inside its box instead of pushing the page down. */
+.lc-code {
+  max-height: 520px;
+  overflow: auto;
+  border-radius: var(--radius-l, 16px);
+}
+

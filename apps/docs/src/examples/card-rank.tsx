@@ -32,9 +32,10 @@ export default function CardRank() {
             layout={{ width: 560, height: 200, flexDirection: "row", alignItems: "center", padding: 20, gap: 20 }}
           >
             {/* The avatar: a ring with a letter in it */}
-            <Group layout={{ width: 120, height: 120, alignItems: "center", justifyContent: "center" }}>
+            <Group layout={{ width: 120, height: 120 }}>
               <Morph color={accent} size={{ width: 120, height: 120, radius: { all: 60 } }} layout={{ position: "absolute" }} />
-              <Text text="A" color="#ffffff" font={font(56, 700)} align="center" baseline="middle" />
+              {/* Capitals are about 0.72 em tall, so on the baseline 0.36 em below the middle they are centred */}
+              <Text text="A" color="#ffffff" font={font(56, 700)} position={{ x: 60, y: 60 + 0.36 * 56 }} align="center" baseline="alphabetic" />
             </Group>
 
             <Group layout={{ flexDirection: "column", width: BAR, gap: 10 }}>

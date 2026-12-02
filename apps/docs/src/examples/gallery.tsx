@@ -13,7 +13,7 @@ export default function Gallery() {
         <Morph color="#18181b" size={{ width: 520, height: 240, radius: { all: 20 } }} position={{ x: 0, y: 0 }} centring="none" />
 
         <Morph color="#3b82f6" size={{ width: 48, height: 48, radius: { all: 24 } }} position={{ x: 28, y: 28 }} centring="none" />
-        <Text text="A" color="#ffffff" font={{ family: "sans-serif", size: 24, weight: 700 }} position={{ x: 52, y: 52 }} align="center" baseline="middle" />
+        <Text text="A" color="#ffffff" font={{ family: "sans-serif", size: 24, weight: 700 }} position={{ x: 52, y: 52 + 0.36 * 24 }} align="center" baseline="alphabetic" />
         <Text text="Ada Lovelace" color="#fafafa" font={{ family: "sans-serif", size: 20, weight: 700 }} position={{ x: 88, y: 30 }} align="left" baseline="top" />
         <Text text="@ada" color="#a1a1aa" font={{ family: "sans-serif", size: 14, weight: 400 }} position={{ x: 88, y: 56 }} align="left" baseline="top" />
 

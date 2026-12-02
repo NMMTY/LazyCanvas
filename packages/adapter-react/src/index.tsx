@@ -224,6 +224,28 @@ function setRef(ref: unknown, instance: unknown): void {
     (ref as { current: unknown }).current = instance;
 }
 
+/**
+ * A copy of the plain objects and arrays in a value; signals, gradients and other class instances are shared.
+ *
+ * A layer replaces the signals in the props it is given with their values, in place. Props that belong to a
+ * React element would lose them for good, and the same element is built into layers again whenever the scene
+ * is made again (the pixel ratio changed, a `key` changed, Strict Mode ran the effects twice), so a layer is
+ * given its own copy.
+ */
+function ownCopy<T>(value: T): T {
+  if (Array.isArray(value)) return value.map(ownCopy) as unknown as T;
+  if (value !== null && typeof value === "object") {
+    const proto = Object.getPrototypeOf(value);
+    if (proto === Object.prototype || proto === null) {
+      const copy: Record<string, unknown> = {};
+      for (const key of Object.keys(value))
+        copy[key] = ownCopy((value as Record<string, unknown>)[key]);
+      return copy as T;
+    }
+  }
+  return value;
+}
+
 function instantiateLayer(
   LayerClass: any,
   props: Record<string, any>,
@@ -232,7 +254,7 @@ function instantiateLayer(
   ref?: unknown,
 ): any {
   const { children: _c, ref: _r, ...layerProps } = props;
-  const instance = new LayerClass(layerProps, {});
+  const instance = new LayerClass(ownCopy(layerProps), {});
   setRef(ref, instance);
 
   if (children) {
@@ -338,11 +360,17 @@ export const Scene = forwardRef<SceneRef, SceneProps>(function Scene(
   // parent render does not tear down the scene or restart the animation loop.
   const onReadyRef = useRef(onReady);
   const onFrameRef = useRef(onFrame);
-  onReadyRef.current = onReady;
-  onFrameRef.current = onFrame;
   // Options are read when a scene is created; only switching the cache on or off recreates it.
   const cacheRef = useRef(cache);
-  cacheRef.current = cache;
+  // The refs are set in an effect and not while rendering. A render can be thrown away (React's Strict Mode
+  // renders twice and keeps one of the two), and a ref set by the one that was thrown away would hand
+  // `onReady` the signals of a tree that is not the one on the page: the animation would move signals that no
+  // layer reads. An effect runs for the render that was kept, and, declared first, before the effects below.
+  useEffect(() => {
+    onReadyRef.current = onReady;
+    onFrameRef.current = onFrame;
+    cacheRef.current = cache;
+  });
   const cacheOn = cache !== false;
 
   // Stores registered animation factories so a loop can replay them.

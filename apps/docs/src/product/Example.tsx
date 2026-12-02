@@ -12,8 +12,6 @@ interface ExampleProps {
   /** Hide the source and show only the live result. */
   hideCode?: boolean;
   caption?: string;
-  /** Show the code folded away, whatever its length. */
-  fold?: boolean;
   /** Leave out the button that plays an animated example from the start again. (A bare attribute: MDX here does not run `{…}` expressions.) */
   noReplay?: boolean;
 }
@@ -44,24 +42,13 @@ function forReaders(source: string): string {
  * A live example: the component in `src/examples/<name>.tsx` is rendered next
  * to its own source, so the code on the page is exactly the code that runs.
  */
-export function Example({ name, hideCode = false, caption, fold, noReplay = false }: ExampleProps) {
+export function Example({ name, hideCode = false, caption, noReplay = false }: ExampleProps) {
   const Live = examples[name];
   if (!Live) throw new Error(`<Example name="${name}" />: no such example in src/examples`);
 
   const raw = fs.readFileSync(path.join(process.cwd(), "src", "examples", `${name}.tsx`), "utf8");
   const source = forReaders(raw);
-  const lines = source.split("\n").length;
-  const folded = fold ?? lines > 34;
   const animated = !noReplay && /\banimated\b|addAnimation/.test(raw);
-
-  const code = (
-    <CodeBlock
-      marginTop="0"
-      marginBottom="0"
-      codes={[{ code: source, language: "tsx", label: "TSX" }]}
-      copyButton
-    />
-  );
 
   return (
     <Column fillWidth gap="8" marginTop="8" marginBottom="16" className="lc-example">
@@ -73,15 +60,16 @@ export function Example({ name, hideCode = false, caption, fold, noReplay = fals
           {caption}
         </Text>
       )}
-      {!hideCode &&
-        (folded ? (
-          <details className="lc-code">
-            <summary>Show the code ({lines} lines)</summary>
-            {code}
-          </details>
-        ) : (
-          code
-        ))}
+      {!hideCode && (
+        <div className="lc-code">
+          <CodeBlock
+            marginTop="0"
+            marginBottom="0"
+            codes={[{ code: source, language: "tsx", label: "TSX" }]}
+            copyButton
+          />
+        </div>
+      )}
     </Column>
   );
 }

@@ -15,9 +15,9 @@ export class DrawUtils {
   /**
    * Adds a rectangle with rounded corners to the current path.
    *
-   * One call into the canvas where the corners drawn by hand (`moveTo` and four `arcTo`) were five. When the
-   * radii are too large for the sides (they overlap, which `roundRect` would quietly shrink), or the context
-   * has no `roundRect`, the corners are drawn by hand as before.
+   * One call into the canvas where the corners drawn by hand (`moveTo` and four `arcTo`) were five. Radii that
+   * are too large for the sides are made smaller together until they fit, as in CSS. A context with no `roundRect`
+   * has the corners drawn by hand.
    */
   static roundedRect(
     ctx: ICanvasRenderingContext2D,
@@ -33,19 +33,30 @@ export class DrawUtils {
       all?: number;
     },
   ) {
-    const topLeft = rad.leftTop || rad.all || 0;
-    const topRight = rad.rightTop || rad.all || 0;
-    const bottomRight = rad.rightBottom || rad.all || 0;
-    const bottomLeft = rad.leftBottom || rad.all || 0;
+    let topLeft = Math.max(0, rad.leftTop || rad.all || 0);
+    let topRight = Math.max(0, rad.rightTop || rad.all || 0);
+    let bottomRight = Math.max(0, rad.rightBottom || rad.all || 0);
+    let bottomLeft = Math.max(0, rad.leftBottom || rad.all || 0);
 
-    const fits =
-      Math.min(topLeft, topRight, bottomRight, bottomLeft) >= 0 &&
-      topLeft + topRight <= w &&
-      bottomLeft + bottomRight <= w &&
-      topLeft + bottomLeft <= h &&
-      topRight + bottomRight <= h;
+    // Radii that do not fit the sides are all made smaller by the same factor, until they do (this is what CSS
+    // does). Without it a `"50%"` radius on a layer wider than it is tall pinches the ends into spikes.
+    let factor = 1;
+    for (const [sum, side] of [
+      [topLeft + topRight, w],
+      [bottomLeft + bottomRight, w],
+      [topLeft + bottomLeft, h],
+      [topRight + bottomRight, h],
+    ] as const) {
+      if (sum > side) factor = Math.min(factor, side / sum);
+    }
+    if (factor < 1) {
+      topLeft *= factor;
+      topRight *= factor;
+      bottomRight *= factor;
+      bottomLeft *= factor;
+    }
 
-    if (fits && typeof ctx.roundRect === "function") {
+    if (typeof ctx.roundRect === "function") {
       ctx.roundRect(x, y, w, h, [topLeft, topRight, bottomRight, bottomLeft]);
       return;
     }

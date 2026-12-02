@@ -11,14 +11,22 @@ const font = (size: number, weight = 400) => ({ family: "sans-serif", size, weig
 // A plain function that returns layers. (A component of your own would not be drawn: only layers are.)
 function hex(value: number, color: string) {
   return (
-    <Group layout={{ width: 76, height: 76, alignItems: "center", justifyContent: "center" }}>
+    <Group layout={{ width: 76, height: 76 }}>
       <Polygon
         color={color}
         size={{ width: 76, height: 76, count: 6, radius: 8 }}
         stroke={{ width: 3 }}
         layout={{ position: "absolute", width: 76, height: 76 }}
       />
-      <Text text={`${value}`} color="#ffffff" font={{ family: "monospace", size: 30, weight: 400 }} align="center" baseline="middle" />
+      {/* Digits are about 0.72 em tall, so on the baseline 0.36 em below the middle they are centred */}
+      <Text
+        text={`${value}`}
+        color="#ffffff"
+        font={{ family: "monospace", size: 30, weight: 400 }}
+        position={{ x: 38, y: 38 + 0.36 * 30 }}
+        align="center"
+        baseline="alphabetic"
+      />
     </Group>
   );
 }

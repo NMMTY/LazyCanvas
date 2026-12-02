@@ -11,8 +11,15 @@ the project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html
 
 ## [Unreleased]
 
+## [1.3.1]
+
+`@nmmty/lazycanvas` 1.3.1 and `@nmmty/adapter-react` 1.2.1.
+
 ### Fixed
 
+- **A scene made again from the same React elements lost its signals** (`@nmmty/adapter-react`): a layer replaces the signals in its props with their values, in place, and the props belonged to the React element. When the scene was made again (the canvas size changed, a `key` changed, a high-density screen switched the pixel ratio, Strict Mode ran the effects twice) the layers were built from props that no longer held the signals, so the animation ran and nothing on the canvas moved. A layer is now given its own copy of the props.
+- **`onReady`, `onFrame` and `cache` of `<Scene>` were kept from a render that React could throw away** (`@nmmty/adapter-react`): they are now set in an effect, so they always belong to the render that was kept.
+- **A radius that does not fit the layer drew spikes** (`@nmmty/lazycanvas`): `radius: "50%"` on a layer wider than it is tall (and any radius larger than half a side) pinched the ends. Radii that are too large are now all made smaller by the same factor until they fit, as in CSS, so `"50%"` gives a pill.
 - **A layer with `opacity: 0` was drawn fully opaque** (`@nmmty/lazycanvas`): `0` was replaced by the default `1`, so a layer that starts invisible (a fade-in driven by a signal that begins at `0`) showed up at full strength on its first frame.
 - **A stroked `Morph` with a round `cap` had a dot at the start of its outline**: the path was closed a second time after `roundRect`, which left a path of one point that the round cap drew. `Image` clips no longer do that either.
 

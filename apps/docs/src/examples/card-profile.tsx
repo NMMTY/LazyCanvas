@@ -30,9 +30,9 @@ export default function CardProfile() {
           layout={{ width: 520, height: 250, flexDirection: "column", padding: 20, gap: 16 }}
         >
           <Group layout={{ flexDirection: "row", alignItems: "center", gap: 16 }}>
-            <Group layout={{ width: 64, height: 64, alignItems: "center", justifyContent: "center" }}>
+            <Group layout={{ width: 64, height: 64 }}>
               <Morph color="#3b82f6" size={{ width: 64, height: 64, radius: { all: 32 } }} layout={{ position: "absolute" }} />
-              <Text text="A" color="#ffffff" font={font(30, 700)} align="center" baseline="middle" />
+              <Text text="A" color="#ffffff" font={font(30, 700)} position={{ x: 32, y: 32 + 0.36 * 30 }} align="center" baseline="alphabetic" />
             </Group>
             <Group layout={{ flexDirection: "column", gap: 4 }}>
               <Text text="Ada Lovelace" color="#ffffff" font={font(26, 700)} align="left" />

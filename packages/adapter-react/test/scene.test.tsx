@@ -260,6 +260,37 @@ describe("<Scene>", () => {
     expect(countPixels(canvasOf(), isGreen)).toBeGreaterThan(3000);
   });
 
+  it("keeps the signals of its props when the scene is made again from the same elements", async () => {
+    // A layer swaps the signals in its props for their values, in place. The scene is made again whenever its
+    // size changes (a high-density screen, a `key`, Strict Mode), from the same React elements.
+    const x = lc.createSignal(10);
+    const ref = createRef<SceneRef>();
+    const tree = (width: number) => (
+      <Scene ref={ref} width={width} height={50}>
+        <Morph id="dot" color="#00ff00" size={{ width: 10, height: 10 }} position={{ x, y: 20 }} />
+      </Scene>
+    );
+    await render(tree(50));
+    const signalsOf = () => (ref.current?.getLayer("dot") as lc.Morph).listSignals();
+    expect(signalsOf()).toHaveLength(1);
+
+    // Same children, new size: the scene is made again.
+    const children = (
+      <Morph id="dot" color="#00ff00" size={{ width: 10, height: 10 }} position={{ x, y: 20 }} />
+    );
+    await render(
+      <Scene ref={ref} width={50} height={50}>
+        {children}
+      </Scene>,
+    );
+    await render(
+      <Scene ref={ref} width={60} height={50}>
+        {children}
+      </Scene>,
+    );
+    expect(signalsOf()).toHaveLength(1);
+  });
+
   it("draws with an explicitly supplied adapter", async () => {
     const adapter = new NodeCanvasAdapter();
     const onReady = vi.fn();
