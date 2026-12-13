@@ -42,10 +42,10 @@ export default function Shapes() {
         <Bezier
           color="#f472b6"
           stroke={{ width: 4 }}
-          position={{ x: 260, y: 200, endX: 500, endY: 200 }}
+          position={{ x: 260, y: 160, endX: 500, endY: 160 }}
           controlPoints={[
             { x: 320, y: 120 },
-            { x: 440, y: 280 },
+            { x: 440, y: 240 },
           ]}
         />
       </Group>
