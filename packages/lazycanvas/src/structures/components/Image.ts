@@ -1,3 +1,5 @@
+import { composeLayer, strokeFromArgs, withDecor } from "../../effects/compose";
+import type { LayerEffect } from "../../effects/types";
 import {
   type AnyCentring,
   type ICanvas,
@@ -18,9 +20,7 @@ import {
   loadImageFallback,
   parser,
 } from "../../utils";
-import { composeLayer, strokeFromArgs, withDecor } from "../../effects/compose";
 import { downscaled } from "../../utils/downscale";
-import type { LayerEffect } from "../../effects/types";
 import { Link } from "../helpers";
 import type { LayersManager } from "../managers";
 import { BaseLayer, type IBaseLayer, type IBaseLayerMisc, type IBaseLayerProps } from "./BaseLayer";

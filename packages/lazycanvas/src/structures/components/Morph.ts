@@ -1,9 +1,11 @@
+import { type Decor, composeLayer, strokeFromArgs, withDecor } from "../../effects/compose";
+import type { LayerEffect } from "../../effects/types";
 import {
   type AnyCentring,
   type ColorType,
   type ICanvas,
-  type ICanvasRenderingContext2D,
   type ICanvasAdapter,
+  type ICanvasRenderingContext2D,
   LayerType,
   type RadiusCorner,
   type ScaleType,
@@ -25,8 +27,6 @@ import {
   parseToNormal,
   withFill,
 } from "../../utils";
-import { composeLayer, type Decor, strokeFromArgs, withDecor } from "../../effects/compose";
-import type { LayerEffect } from "../../effects/types";
 import { Link } from "../helpers";
 import type { LayersManager } from "../managers";
 import { BaseLayer, type IBaseLayer, type IBaseLayerMisc, type IBaseLayerProps } from "./BaseLayer";
@@ -95,7 +95,6 @@ export class Morph extends BaseLayer<IMorphProps> {
    * The properties of the Morph Layer.
    */
   props: IMorphProps;
-
 
   /**
    * Constructs a new Morph instance.

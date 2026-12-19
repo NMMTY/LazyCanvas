@@ -1,5 +1,13 @@
 import { type Signal, unwrap } from "../../core";
 import {
+  type Decor,
+  composeLayer,
+  isExtendedStroke,
+  strokeFromArgs,
+  withDecor,
+} from "../../effects/compose";
+import type { LayerEffect } from "../../effects/types";
+import {
   type AnyColumnDirection,
   type AnyTextAlign,
   type AnyTextBaseline,
@@ -41,14 +49,6 @@ import {
   scalar,
   withFill,
 } from "../../utils";
-import {
-  composeLayer,
-  type Decor,
-  isExtendedStroke,
-  strokeFromArgs,
-  withDecor,
-} from "../../effects/compose";
-import type { LayerEffect } from "../../effects/types";
 import type { LayersManager } from "../managers";
 import { BaseLayer, type IBaseLayer, type IBaseLayerMisc, type IBaseLayerProps } from "./BaseLayer";
 

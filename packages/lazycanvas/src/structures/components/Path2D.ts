@@ -1,3 +1,5 @@
+import { type Decor, composeLayer, withDecor } from "../../effects/compose";
+import type { LayerEffect } from "../../effects/types";
 import {
   type ColorType,
   type ICanvas,
@@ -18,8 +20,6 @@ import {
   resolvePath2D,
   withFill,
 } from "../../utils";
-import { composeLayer, type Decor, withDecor } from "../../effects/compose";
-import type { LayerEffect } from "../../effects/types";
 import type { TransformBox } from "../helpers/Transform";
 import type { LayersManager } from "../managers";
 import { BaseLayer, type IBaseLayer, type IBaseLayerMisc, type IBaseLayerProps } from "./BaseLayer";
@@ -54,7 +54,6 @@ export class Path2D extends BaseLayer<IPath2DProps> {
   zIndex: number;
   visible: boolean;
   props: IPath2DProps;
-
 
   constructor(props?: IPath2DProps, misc?: IBaseLayerMisc) {
     super(LayerType.Path, props || ({} as IPath2DProps), misc);

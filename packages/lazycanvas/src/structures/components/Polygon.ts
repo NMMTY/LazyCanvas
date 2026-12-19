@@ -1,3 +1,5 @@
+import { composeLayer, strokeFromArgs, withDecor } from "../../effects/compose";
+import type { LayerEffect } from "../../effects/types";
 import {
   type AnyCentring,
   type ColorType,
@@ -22,8 +24,6 @@ import {
   scalar,
   withFill,
 } from "../../utils";
-import { composeLayer, strokeFromArgs, withDecor } from "../../effects/compose";
-import type { LayerEffect } from "../../effects/types";
 import type { LayersManager } from "../managers";
 import { BaseLayer, type IBaseLayer, type IBaseLayerMisc, type IBaseLayerProps } from "./BaseLayer";
 
@@ -84,7 +84,6 @@ export interface IPolygonProps extends IBaseLayerProps {
 
 export class Polygon extends BaseLayer<IPolygonProps> {
   props: IPolygonProps;
-
 
   constructor(props?: IPolygonProps, misc?: IBaseLayerMisc) {
     super(LayerType.Polygon, props || ({} as IPolygonProps), misc);
