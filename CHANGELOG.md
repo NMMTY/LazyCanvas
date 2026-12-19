@@ -9,8 +9,6 @@ packages it applies to.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and
 the project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
-
 ## [1.3.0]
 
 `@nmmty/lazycanvas` 1.3.0 and `@nmmty/adapter-node` 1.1.1; `@nmmty/adapter-browser` and `@nmmty/adapter-react` are unchanged.

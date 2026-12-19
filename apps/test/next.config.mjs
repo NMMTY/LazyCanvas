@@ -2,6 +2,11 @@
 const nextConfig = {
   transpilePackages: ["@nmmty/lazycanvas", "@nmmty/adapter-browser", "@nmmty/adapter-react"],
   serverExternalPackages: ["@napi-rs/canvas"],
+  images: {
+    remotePatterns: [
+        new URL("https://i.pinimg.com/736/**")
+    ]
+  },
 
   // yoga-layout loads its wasm with a top-level await, which webpack only
   // emits correctly when these two are enabled. Nothing else about LazyCanvas

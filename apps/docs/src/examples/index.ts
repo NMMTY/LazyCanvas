@@ -10,6 +10,7 @@ import Springs from "./springs";
 import TextExample from "./text";
 import TimelineExample from "./timeline";
 import TransformExample from "./transform";
+import ImagesExample from "./images";
 
 /** Every live example, by the file name used in `<Example name="…" />`. */
 export const examples: Record<string, ComponentType> = {
@@ -24,4 +25,5 @@ export const examples: Record<string, ComponentType> = {
   text: TextExample,
   timeline: TimelineExample,
   transform: TransformExample,
+  images: ImagesExample,
 };

@@ -27,7 +27,7 @@ const nextConfig = {
   },
   // Configure image optimization
   images: {
-    formats: ['image/avif', 'image/webp'],
+    formats: ['image/avif', 'image/webp', "image/png", "image/jpeg"],
     remotePatterns: [
       {
         protocol: 'https',
