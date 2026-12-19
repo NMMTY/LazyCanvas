@@ -54,7 +54,7 @@ export default function TextExample() {
           direction="ttb"
           vertical={{ mode: "words", gap: 8 }}
           font={{ family: "sans-serif", size: 26, weight: 700 }}
-          position={{ x: 440, y: 30 }}
+          position={{ x: 390, y: 30 }}
           align="left"
           baseline="top"
         />

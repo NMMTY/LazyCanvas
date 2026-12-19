@@ -1,17 +1,36 @@
+import { Matrix } from "../../core/Matrix";
 import { Signal } from "../../core/Signal";
+import type { Vector2 } from "../../core/Vector2";
 import {
   type AnyCentring,
   type AnyFilter,
   type AnyGlobalCompositeOperation,
   type AnyLayer,
   Centring,
+  type ICanvasRenderingContext2D,
   type ILayoutProps,
-  type LayerType,
+  LayerType,
   type ScaleType,
-  type Transform,
 } from "../../types";
-import { LazyError, authoredProps, generateID, isColor } from "../../utils";
-import { Gradient, Link, Pattern } from "../helpers";
+import {
+  LazyError,
+  authoredProps,
+  bumpTreeVersion,
+  clonePlain,
+  generateID,
+  isColor,
+  isEmptyTransform,
+  transform,
+} from "../../utils";
+import {
+  Gradient,
+  Link,
+  Pattern,
+  Transform,
+  type TransformBox,
+  type TransformOrigin,
+  type TransformProps,
+} from "../helpers";
 import type { Group } from "./Group";
 
 /**
@@ -140,7 +159,7 @@ export interface IBaseLayerProps {
   /**
    * The transformation properties of the layer.
    */
-  transform?: Transform;
+  transform?: Transform | TransformProps | Signal<Transform>;
 
   /**
    * The global composite operation applied to the layer.
@@ -183,6 +202,8 @@ export class BaseLayer<T extends IBaseLayerProps> implements IBaseLayer {
   parent?: IBaseLayer | any | null;
   children: Array<AnyLayer | Group> = [];
   private _signals: Map<string, Signal<any>> = new Map();
+  /** The signals again, with the path to what they drive already split, since they are read on every frame. */
+  private _bindings: Array<{ signal: Signal<any>; keys: string[] }> = [];
 
   constructor(type: LayerType, props: T, misc?: IBaseLayerMisc) {
     // Extract id, visible, zIndex from props if provided (for JSX support)
@@ -197,7 +218,18 @@ export class BaseLayer<T extends IBaseLayerProps> implements IBaseLayer {
     this.props = props;
     this.parent = null;
     this.children = [];
+    // Signals are taken out of the props below, which edits the object in place. A transform that
+    // other layers share must keep its signals for them.
+    if (props.transform instanceof Transform) props.transform = props.transform.clone();
+    // The same goes for effects and outlines, which are often shared too (a preset).
+    const decor = props as { effects?: unknown; stroke?: unknown };
+    if (decor.effects) decor.effects = clonePlain(decor.effects);
+    if (decor.stroke) decor.stroke = clonePlain(decor.stroke);
     this.extractSignals(this.props, "");
+    this._bindings = [...this._signals].map(([path, signal]) => ({
+      signal,
+      keys: path.split("."),
+    }));
   }
 
   /**
@@ -212,6 +244,7 @@ export class BaseLayer<T extends IBaseLayerProps> implements IBaseLayer {
       layer.parent = this;
     }
     this.children.push(...layersArray);
+    bumpTreeVersion();
     return this;
   }
 
@@ -222,6 +255,7 @@ export class BaseLayer<T extends IBaseLayerProps> implements IBaseLayer {
    */
   remove(id: string): this {
     this.children = this.children.filter((c) => c.id !== id);
+    bumpTreeVersion();
     return this;
   }
 
@@ -262,15 +296,24 @@ export class BaseLayer<T extends IBaseLayerProps> implements IBaseLayer {
       } else if (
         value &&
         typeof value === "object" &&
-        !Array.isArray(value) &&
+        // Arrays are left alone, except the lists of effects and outlines, whose items are options.
+        (!Array.isArray(value) || currentPath === "effects" || currentPath === "stroke") &&
         !(value instanceof Gradient) &&
         !(value instanceof Pattern) &&
         !(value instanceof Link)
       ) {
-        // Recursively process nested objects (but not arrays or special types)
+        // Recursively process nested objects (but not other arrays or special types)
         this.extractSignals(value, currentPath);
       }
     }
+  }
+
+  /**
+   * The signals that drive this layer's props.
+   * @returns {Signal<any>[]} The signals found in the props, in the order they were declared.
+   */
+  public listSignals(): Signal<any>[] {
+    return [...this._signals.values()];
   }
 
   /**
@@ -278,21 +321,21 @@ export class BaseLayer<T extends IBaseLayerProps> implements IBaseLayer {
    * @param time - Current time in seconds
    */
   public updateState(time: number): void {
-    this._signals.forEach((signal, path) => {
+    const bindings = this._bindings;
+    for (let i = 0; i < bindings.length; i++) {
       // Just read the current value - signals are updated by the scheduler
-      const value = signal.value ? signal.value() : signal.get(time);
-      this.setNestedProperty(this.props, path, value);
-    });
+      const { signal, keys } = bindings[i];
+      this.setNestedProperty(this.props, keys, signal.value());
+    }
   }
 
   /**
-   * Set a nested property value using dot notation path
+   * Set a nested property value
    * @param obj - Object to set property on
-   * @param path - Property path (e.g., "size.width")
+   * @param keys - Property path, split (e.g., ["size", "width"])
    * @param value - Value to set
    */
-  private setNestedProperty(obj: any, path: string, value: any): void {
-    const keys = path.split(".");
+  private setNestedProperty(obj: any, keys: string[], value: any): void {
     let current = obj;
 
     for (let i = 0; i < keys.length - 1; i++) {
@@ -364,7 +407,7 @@ export class BaseLayer<T extends IBaseLayerProps> implements IBaseLayer {
    * @returns {this} The current instance for chaining.
    */
   setMatrix(matrix: DOMMatrix2DInit): this {
-    this.props.transform = { ...this.props.transform, matrix };
+    this.props.transform = this.transformObject().with({ matrix });
     return this;
   }
 
@@ -375,7 +418,7 @@ export class BaseLayer<T extends IBaseLayerProps> implements IBaseLayer {
    * @returns {this} The current instance for chaining.
    */
   setScale(x: number, y: number): this {
-    this.props.transform = { ...this.props.transform, scale: { x, y } };
+    this.props.transform = this.transformObject().with({ scale: { x, y } });
     return this;
   }
 
@@ -385,7 +428,7 @@ export class BaseLayer<T extends IBaseLayerProps> implements IBaseLayer {
    * @returns {this} The current instance for chaining.
    */
   setRotate(rotate: number): this {
-    this.props.transform = { ...this.props.transform, rotate };
+    this.props.transform = this.transformObject().with({ rotate });
     return this;
   }
 
@@ -396,8 +439,250 @@ export class BaseLayer<T extends IBaseLayerProps> implements IBaseLayer {
    * @returns {this} The current instance for chaining.
    */
   setTranslate(x: number, y: number): this {
-    this.props.transform = { ...this.props.transform, translate: { x, y } };
+    this.props.transform = this.transformObject().with({ translate: { x, y } });
     return this;
+  }
+
+  /**
+   * Sets the skew of the layer: a shear along each axis.
+   * @param {number} [x] - The shear along x in degrees.
+   * @param {number} [y] - The shear along y in degrees.
+   * @returns {this} The current instance for chaining.
+   */
+  setSkew(x: number, y = 0): this {
+    this.props.transform = this.transformObject().with({ skew: { x, y } });
+    return this;
+  }
+
+  /**
+   * Sets the point the layer rotates, scales and skews around.
+   * @param {TransformOrigin} [origin] - A keyword such as `"center"`, or `{ x, y }` in pixels or percent.
+   * @returns {this} The current instance for chaining.
+   */
+  setOrigin(origin: TransformOrigin): this {
+    this.props.transform = this.transformObject().with({ origin });
+    return this;
+  }
+
+  /**
+   * Replaces the whole transform of the layer.
+   * @param {Transform | TransformProps} [value] - The new transform.
+   * @returns {this} The current instance for chaining.
+   */
+  setTransform(value: Transform | TransformProps): this {
+    this.props.transform = value;
+    return this;
+  }
+
+  private transformObject(): Transform {
+    return Transform.from(this.props.transform as Transform | TransformProps | undefined);
+  }
+
+  /**
+   * Applies the layer's transform to `ctx` and remembers where the layer is, so that
+   * {@link BaseLayer.worldMatrix} and the other position methods can answer later.
+   *
+   * Every layer calls this from `draw`, after `ctx.save()` and before drawing anything.
+   *
+   * @param {ICanvasRenderingContext2D} [ctx] - The context being drawn to.
+   * @param {TransformBox} [box] - The box the layer is drawn in, in its own coordinates.
+   * @param {object} [extra] - Text details used by the rotation of a text layer that has no `origin`.
+   * @param {TransformBox} [legacyBox] - The box the pre-`origin` rotation rules use, when it is not `box`.
+   */
+  protected applyTransform(
+    ctx: ICanvasRenderingContext2D,
+    box: TransformBox,
+    extra?: { text: string; textAlign: any; fontSize: number; multiline: boolean },
+    legacyBox: TransformBox = box,
+  ): void {
+    const state = this.beginDraw(box.x, box.y, box.width, box.height);
+    const given = this.props.transform;
+    if (given && !isEmptyTransform(given)) {
+      state.own = transform(
+        ctx,
+        this.props.transform as Transform | TransformProps,
+        { ...legacyBox, type: this.type },
+        extra,
+        state.box,
+      );
+    }
+  }
+
+  /**
+   * {@link BaseLayer.applyTransform} for the common case of a box and nothing else, without making an object to
+   * say what the box is.
+   */
+  protected applyTransformAt(
+    ctx: ICanvasRenderingContext2D,
+    x: number,
+    y: number,
+    width: number,
+    height: number,
+  ): void {
+    const state = this.beginDraw(x, y, width, height);
+    // Layers carry an empty `{}` unless they were given a transform; looking costs less than making the arguments.
+    const given = this.props.transform;
+    if (given && !isEmptyTransform(given)) {
+      state.own = transform(
+        ctx,
+        this.props.transform as Transform | TransformProps,
+        { x, y, width, height, type: this.type },
+        undefined,
+        state.box,
+      );
+    }
+  }
+
+  /**
+   * Notes where the layer is drawn this time. Only numbers are kept: asking the canvas where it is would be
+   * a call into the native library for every layer of every frame. The matrix is put together when it is asked for.
+   * The layer keeps one record for good and writes over it, so drawing a frame allocates nothing here.
+   */
+  private beginDraw(x: number, y: number, width: number, height: number) {
+    const state =
+      this.renderState ??
+      (this.renderState = {
+        box: { x, y, width, height },
+        own: undefined,
+        childSpace: undefined,
+      });
+    const box = state.box;
+    box.x = x;
+    box.y = y;
+    box.width = width;
+    box.height = height;
+    state.own = undefined;
+    state.childSpace = undefined;
+    return state;
+  }
+
+  /**
+   * Remembers where the context is, for the layers inside this one. A layer that draws its own
+   * children (a group) calls this once its translation and transform are in place.
+   *
+   * @internal
+   */
+  public recordChildSpace(ctx: ICanvasRenderingContext2D): void {
+    const raw = ctx.getTransform?.();
+    const state = this.renderState;
+    if (state) state.childSpace = raw ? Matrix.from(raw) : Matrix.identity();
+  }
+
+  /** Where the layer was drawn last. Set by {@link BaseLayer.applyTransform}. */
+  private renderState:
+    | { box: TransformBox; own: Matrix | undefined; childSpace: Matrix | undefined }
+    | undefined;
+
+  /**
+   * Whether the layer has been drawn, so that its position is known.
+   *
+   * With a layer cache, a layer that comes out of the cache is not drawn again and keeps what it
+   * had from the last time it was.
+   */
+  public isDrawn(): boolean {
+    return this.renderState !== undefined;
+  }
+
+  private drawn(): { box: TransformBox; own: Matrix | undefined; childSpace: Matrix | undefined } {
+    if (!this.renderState) {
+      throw new LazyError(
+        `Layer "${this.id}" has not been drawn yet, so its position is not known. Render a frame first.`,
+      );
+    }
+    return this.renderState;
+  }
+
+  /**
+   * The matrix from the layer's own coordinates to the canvas, as it was when the layer was
+   * last drawn: the position of every parent, the layer's own transform, everything.
+   * @throws {LazyError} If the layer has not been drawn yet.
+   */
+  public worldMatrix(): Matrix {
+    const state = this.drawn();
+    // A group's own space is the space of its children: its position and transform are in it.
+    if (state.childSpace && this.isGroup()) return state.childSpace;
+
+    const parent = this.parent as BaseLayer<any> | null | undefined;
+    const space = parent?.renderState?.childSpace;
+    return space
+      ? space.multiply(state.own ?? Matrix.identity())
+      : (state.own ?? Matrix.identity());
+  }
+
+  private isGroup(): boolean {
+    return this.type === LayerType.Group;
+  }
+
+  /**
+   * The box the layer was drawn in, in its own coordinates (before its transform).
+   * @throws {LazyError} If the layer has not been drawn yet.
+   */
+  public bounds(): TransformBox {
+    return { ...this.drawn().box };
+  }
+
+  /**
+   * The four corners of the layer on the canvas, clockwise from the top-left, after every
+   * transform.
+   * @throws {LazyError} If the layer has not been drawn yet.
+   */
+  public worldCorners(): [Vector2, Vector2, Vector2, Vector2] {
+    const { box } = this.drawn();
+    const matrix = this.worldMatrix();
+    return [
+      matrix.apply({ x: box.x, y: box.y }),
+      matrix.apply({ x: box.x + box.width, y: box.y }),
+      matrix.apply({ x: box.x + box.width, y: box.y + box.height }),
+      matrix.apply({ x: box.x, y: box.y + box.height }),
+    ];
+  }
+
+  /**
+   * The smallest upright rectangle on the canvas that holds the layer.
+   * @throws {LazyError} If the layer has not been drawn yet.
+   */
+  public worldBounds(): TransformBox {
+    const corners = this.worldCorners();
+    const xs = corners.map((corner) => corner.x);
+    const ys = corners.map((corner) => corner.y);
+    const x = Math.min(...xs);
+    const y = Math.min(...ys);
+    return { x, y, width: Math.max(...xs) - x, height: Math.max(...ys) - y };
+  }
+
+  /**
+   * Where a point of the layer is on the canvas. `{ x: 0, y: 0 }` is the origin of the layer's
+   * own coordinates, not its top-left corner: use `bounds()` for that.
+   * @throws {LazyError} If the layer has not been drawn yet.
+   */
+  public localToWorld(point: { x: number; y: number }): Vector2 {
+    return this.worldMatrix().apply(point);
+  }
+
+  /**
+   * Which point of the layer is at a point of the canvas.
+   * @throws {LazyError} If the layer has not been drawn yet, or its scale is `0`.
+   */
+  public worldToLocal(point: { x: number; y: number }): Vector2 {
+    return this.worldMatrix().inverse().apply(point);
+  }
+
+  /**
+   * Whether a point of the canvas is on the layer: inside its box after every transform
+   * (so a rotated layer is hit where it is, not where its unrotated box was).
+   * @throws {LazyError} If the layer has not been drawn yet.
+   */
+  public contains(point: { x: number; y: number }): boolean {
+    const { box } = this.drawn();
+    const matrix = this.worldMatrix();
+    if (!matrix.invertible) return false;
+    const local = matrix.inverse().apply(point);
+    return (
+      local.x >= box.x &&
+      local.x <= box.x + box.width &&
+      local.y >= box.y &&
+      local.y <= box.y + box.height
+    );
   }
 
   /**

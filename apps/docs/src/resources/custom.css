@@ -46,3 +46,9 @@ tbody[class*="Table_tbody"] tr td[class*="Table_td"] {
   white-space: normal;
   overflow-wrap: break-word;
 }
+
+@font-face {
+    font-family: "Pangolin";
+    src: url("/fonts/Pangolin-Regular.ttf") format("truetype");
+    font-weight: 400;
+}

@@ -15,6 +15,7 @@ export default defineConfig({
     alias: {
       "@nmmty/lazycanvas/node": resolve(__dirname, "packages/lazycanvas/src/node/index.ts"),
       "@nmmty/lazycanvas/fonts": resolve(__dirname, "packages/lazycanvas/src/fonts/index.ts"),
+      "@nmmty/lazycanvas/effects": resolve(__dirname, "packages/lazycanvas/src/effects/index.ts"),
       "@nmmty/lazycanvas/jsx-dev-runtime": resolve(
         __dirname,
         "packages/lazycanvas/src/jsx-dev-runtime.ts",

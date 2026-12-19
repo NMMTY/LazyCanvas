@@ -74,7 +74,7 @@ const layout = {
     collapsible: true, // accordion or static render
   },
   content: {
-    width: 44, // width of the main content block
+    width: 64, // width of the main content block
   },
   sideNav: {
     width: 17, // width of the sideNav on document pages

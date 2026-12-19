@@ -1,5 +1,13 @@
 import { type Signal, unwrap } from "../../core";
 import {
+  type Decor,
+  composeLayer,
+  isExtendedStroke,
+  strokeFromArgs,
+  withDecor,
+} from "../../effects/compose";
+import type { LayerEffect } from "../../effects/types";
+import {
   type AnyColumnDirection,
   type AnyTextAlign,
   type AnyTextBaseline,
@@ -10,18 +18,22 @@ import {
   ColumnDirection,
   FontWeight,
   type ICanvas,
+  type ICanvasAdapter,
   type ICanvasRenderingContext2D,
   LayerType,
   type LineCap,
   type LineJoin,
   type ScaleType,
+  type ShapeStrokeOptions,
   type StrokeOptions,
   type SubStringColor,
   TextAlign,
   VerticalTextMode,
 } from "../../types";
 import {
+  DOWN,
   DrawUtils,
+  type Later,
   LazyError,
   LazyLog,
   type VerticalTextLayout,
@@ -29,15 +41,28 @@ import {
   cssFont,
   defaultArg,
   isColor,
+  isEmptyTransform,
   isVerticalDirection,
   layoutVerticalText,
   parseFillStyle,
   parseToNormal,
-  parser,
-  transform,
+  scalar,
+  withFill,
 } from "../../utils";
 import type { LayersManager } from "../managers";
 import { BaseLayer, type IBaseLayer, type IBaseLayerMisc, type IBaseLayerProps } from "./BaseLayer";
+
+/** A piece of text and where it is drawn. */
+interface TextRun {
+  text: string;
+  x: number;
+  y: number;
+  /** The width it is squeezed into. */
+  maxWidth: number;
+  /** Where the piece starts in the whole text, for `subStringColors`. */
+  offset: number;
+  align?: string;
+}
 
 /**
  * Interface representing a Text layer.
@@ -182,7 +207,12 @@ export interface ITextProps extends IBaseLayerProps {
   /**
    * The stroke properties of the text.
    */
-  stroke?: StrokeOptions;
+  stroke?: ShapeStrokeOptions | ShapeStrokeOptions[];
+
+  /**
+   * Effects of the layer (glow, tint, ...), see `@nmmty/lazycanvas/effects`.
+   */
+  effects?: LayerEffect[];
 }
 
 /**
@@ -334,15 +364,10 @@ export class Text extends BaseLayer<ITextProps> {
   }
 
   /**
-   * Configures the stroke properties of the text layer.
-   * @param {number} [width] - The width of the stroke.
-   * @param {string} [cap] - The cap style of the stroke.
-   * @param {string} [join] - The join style of the stroke.
-   * @param {number[]} [dash] - The dash pattern of the stroke.
-   * @param {number} [dashOffset] - The dash offset of the stroke.
-   * @param {number} [miterLimit] - The miter limit of the stroke.
-   * @returns {this} The current instance for chaining.
+   * Sets the outline of the text: options (`color`, `align`, `offset`, ...), a list of them, or the plain
+   * width with cap, join and dashes.
    */
+  setStroke(stroke: ShapeStrokeOptions | ShapeStrokeOptions[]): this;
   setStroke(
     width: number,
     cap?: LineCap,
@@ -350,15 +375,33 @@ export class Text extends BaseLayer<ITextProps> {
     dash?: number[],
     dashOffset?: number,
     miterLimit?: number,
+  ): this;
+  setStroke(
+    first: number | ShapeStrokeOptions | ShapeStrokeOptions[],
+    cap?: LineCap,
+    join?: LineJoin,
+    dash?: number[],
+    dashOffset?: number,
+    miterLimit?: number,
   ): this {
-    this.props.stroke = {
-      width,
-      cap: cap || "butt",
-      join: join || "miter",
-      dash: dash || [],
-      dashOffset: dashOffset || 0,
-      miterLimit: miterLimit || 10,
-    };
+    this.props.stroke = strokeFromArgs(
+      first,
+      cap as CanvasLineCap,
+      join as CanvasLineJoin,
+      dash,
+      dashOffset,
+      miterLimit,
+    );
+    return this;
+  }
+
+  /**
+   * Sets the effects of the layer.
+   * @param {...LayerEffect} [effects] - The effects, such as `glow("#fff", 20)`.
+   * @returns {this} The current instance for chaining.
+   */
+  setEffects(...effects: LayerEffect[]): this {
+    this.props.effects = effects;
     return this;
   }
 
@@ -511,43 +554,74 @@ export class Text extends BaseLayer<ITextProps> {
    * @param {LayersManager} [manager] - The layer's manager.
    * @param {boolean} [debug] - Whether to enable debug logging.
    */
-  async draw(
+  draw(
     ctx: ICanvasRenderingContext2D,
     canvas: ICanvas,
     manager: LayersManager,
     debug: boolean,
-  ): Promise<void> {
-    const parcer = parser(ctx, canvas, manager);
-
-    const { x, y, w } = parcer.parseBatch({
-      x: { v: this.props.position?.x || 0 },
-      y: { v: this.props.position?.y || 0, options: defaultArg.vl(true) },
-      w: { v: this.props.size?.width || "vw" },
-    });
-
-    const h = parcer.parse(this.props.size?.height || 0, defaultArg.wh(w), defaultArg.vl(true));
+    adapter?: ICanvasAdapter,
+  ): Later {
+    const position = this.props.position;
+    const size = this.props.size;
+    const x = scalar(position?.x || 0, ctx, canvas, manager);
+    const y = scalar(position?.y || 0, ctx, canvas, manager, true);
+    const w = scalar(size?.width || "vw", ctx, canvas, manager);
+    const hv = size?.height || 0;
+    const h =
+      typeof hv === "number" ? hv : parseToNormal(hv, ctx, canvas, defaultArg.wh(w), DOWN, manager);
 
     if (debug) LazyLog.log("none", "Text:", { x, y, w, h });
 
+    // The fill style is found before anything is drawn, since a pattern has to be waited for.
+    const color = this.props.color;
+    const opts = { debug, layer: { width: w, height: h, x, y, align: "center" as const }, manager };
+    const fill =
+      typeof color === "string" && color !== "" ? color : parseFillStyle(ctx, color, opts);
+    // A plain stroke is drawn by the text itself, substring colours and all.
+    const decorated = {
+      effects: this.props.effects,
+      stroke: isExtendedStroke(this.props.stroke) ? this.props.stroke : undefined,
+    };
+    return withFill(fill, (fillStyle) =>
+      withDecor(ctx, decorated, opts, (decor) =>
+        this.paint(ctx, canvas, fillStyle, x, y, w, h, decor, adapter ?? manager?.adapter),
+      ),
+    );
+  }
+
+  /** Draws the text, once its fill style is known. */
+  private paint(
+    ctx: ICanvasRenderingContext2D,
+    canvas: ICanvas,
+    fillStyle: string | CanvasGradient | CanvasPattern,
+    x: number,
+    y: number,
+    w: number,
+    h: number,
+    decor?: Decor,
+    adapter?: ICanvasAdapter,
+  ): void {
     ctx.save();
     try {
-      if (this.props.transform) {
-        transform(
-          ctx,
-          this.props.transform,
-          { width: w, height: h, x, y, type: this.type },
-          {
+      // The details of the text are only needed to work out a transform.
+      const given = this.props.transform;
+      const transformed = !!given && !isEmptyTransform(given);
+      const box = transformed ? { x, y, width: w, height: h } : undefined;
+      const extra = transformed
+        ? {
             text: unwrap(this.props.text),
             textAlign: this.props.align,
             fontSize: this.props.font.size,
             multiline: this.props?.multiline?.enabled || false,
-          },
-        );
-      }
+          }
+        : undefined;
       ctx.beginPath();
-      DrawUtils.drawShadow(ctx, this.props.shadow);
-      DrawUtils.opacity(ctx, this.props.opacity);
-      DrawUtils.filters(ctx, this.props.filter);
+      // With effects, the compositor puts these on the finished layer instead.
+      if (!decor) {
+        DrawUtils.drawShadow(ctx, this.props.shadow);
+        DrawUtils.opacity(ctx, this.props.opacity);
+        DrawUtils.filters(ctx, this.props.filter);
+      }
 
       // When layout is managed by Yoga, always use top-left alignment
       // since Yoga calculates position as top-left corner
@@ -557,42 +631,53 @@ export class Text extends BaseLayer<ITextProps> {
       // the top-left of each slot and alignment is applied while laying out.
       const vertical = isVerticalDirection(this.props.direction);
 
-      ctx.textAlign = vertical || useLayoutAlignment ? "left" : this.props.align;
-      if (this.props.letterSpacing) ctx.letterSpacing = `${this.props.letterSpacing}px`;
-      if (this.props.wordSpacing) ctx.wordSpacing = `${this.props.wordSpacing}px`;
-      ctx.textBaseline =
+      const textAlign = vertical || useLayoutAlignment ? "left" : this.props.align;
+      const textBaseline =
         vertical || useLayoutAlignment ? "top" : this.props.baseline || "alphabetic";
-
       // ctx.direction only understands ltr/rtl/inherit; ttb and btt are ours.
       const nativeDirection = canvasDirection(this.props.direction);
-      if (nativeDirection) ctx.direction = nativeDirection;
+      // What a context has to be set to before this text can be drawn on it.
+      const setup = (target: ICanvasRenderingContext2D) => {
+        target.textAlign = textAlign;
+        if (this.props.letterSpacing) target.letterSpacing = `${this.props.letterSpacing}px`;
+        if (this.props.wordSpacing) target.wordSpacing = `${this.props.wordSpacing}px`;
+        target.textBaseline = textBaseline;
+        if (nativeDirection) target.direction = nativeDirection;
+      };
+      setup(ctx);
 
-      const fillStyle = await parseFillStyle(ctx, this.props.color, {
-        debug,
-        layer: { width: w, height: h, x, y, align: "center" },
-        manager,
-      });
+      const runs: TextRun[] = [];
+
       if (vertical) {
         ctx.font = cssFont(this.props.font);
         const layout = this.layoutVertical(ctx, canvas);
         const origin = useLayoutAlignment
           ? { x, y }
           : this.anchorBlock(x, y, layout.width, layout.height);
+        if (box) {
+          this.applyTransform(
+            ctx,
+            { x: origin.x, y: origin.y, width: layout.width, height: layout.height },
+            extra,
+            box,
+          );
+        } else {
+          this.applyTransformAt(ctx, origin.x, origin.y, layout.width, layout.height);
+        }
 
         for (const unit of layout.units) {
-          this.drawText(
-            this.props,
-            ctx,
-            fillStyle,
-            unit.text,
-            origin.x + unit.x,
-            origin.y + unit.y,
-            w,
-            unit.startOffset,
-            "left",
-          );
+          runs.push({
+            text: unit.text,
+            x: origin.x + unit.x,
+            y: origin.y + unit.y,
+            maxWidth: w,
+            offset: unit.startOffset,
+            align: "left",
+          });
         }
       } else if (this.props?.multiline?.enabled) {
+        if (box) this.applyTransform(ctx, box, extra);
+        else this.applyTransformAt(ctx, x, y, w, h);
         const words = unwrap(this.props.text).split(" ");
 
         let lines: Array<{ text: string; x: number; y: number; startOffset: number }> = [];
@@ -623,16 +708,135 @@ export class Text extends BaseLayer<ITextProps> {
           if (ym > ym + h) break;
         }
         for (const line of lines) {
-          this.drawText(this.props, ctx, fillStyle, line.text, line.x, line.y, w, line.startOffset);
+          runs.push({
+            text: line.text,
+            x: line.x,
+            y: line.y,
+            maxWidth: w,
+            offset: line.startOffset,
+          });
         }
       } else {
         ctx.font = cssFont(this.props.font);
-        this.drawText(this.props, ctx, fillStyle, unwrap(this.props.text), x, y, w, 0);
+        if (box) this.applyTransform(ctx, this.lineBox(ctx, x, y, w, h), extra, box);
+        else this.applyTransformAt(ctx, x, y, w, h);
+        runs.push({ text: unwrap(this.props.text), x, y, maxWidth: w, offset: 0 });
+      }
+
+      // An outline with a place or colour of its own is composed around the filled text.
+      const outlined = isExtendedStroke(this.props.stroke)
+        ? undefined
+        : (this.props.stroke as ShapeStrokeOptions | undefined);
+      const draw = (target: ICanvasRenderingContext2D) => {
+        for (const run of runs) {
+          this.drawText(
+            this.props,
+            target,
+            fillStyle,
+            run.text,
+            run.x,
+            run.y,
+            run.maxWidth,
+            run.offset,
+            run.align,
+            outlined,
+          );
+        }
+      };
+
+      if (decor) {
+        const font = ctx.font;
+        composeLayer({
+          ctx,
+          canvas,
+          adapter,
+          props: this.props,
+          decor,
+          color: fillStyle,
+          shape: {
+            box: this.runsBox(ctx, runs),
+            prepare: (target) => {
+              target.font = font;
+              setup(target);
+            },
+            fill: (target) => {
+              for (const run of runs) target.fillText(run.text, run.x, run.y, run.maxWidth);
+            },
+            stroke: (target) => {
+              for (const run of runs) target.strokeText(run.text, run.x, run.y, run.maxWidth);
+            },
+            content: draw,
+          },
+        });
+      } else {
+        draw(ctx);
       }
       ctx.closePath();
     } finally {
       ctx.restore();
     }
+  }
+
+  /** A box that surely holds the runs, whatever their alignment and baseline. */
+  private runsBox(
+    ctx: ICanvasRenderingContext2D,
+    runs: TextRun[],
+  ): { x: number; y: number; width: number; height: number } | undefined {
+    const size = this.props.font.size;
+    let left = Number.POSITIVE_INFINITY;
+    let top = Number.POSITIVE_INFINITY;
+    let right = Number.NEGATIVE_INFINITY;
+    let bottom = Number.NEGATIVE_INFINITY;
+    for (const run of runs) {
+      const width = ctx.measureText(run.text).width + size / 2;
+      left = Math.min(left, run.x - width);
+      right = Math.max(right, run.x + width);
+      top = Math.min(top, run.y - size * 1.5);
+      bottom = Math.max(bottom, run.y + size * 1.5);
+    }
+    if (!(right > left)) return undefined;
+    return { x: left, y: top, width: right - left, height: bottom - top };
+  }
+
+  /**
+   * The box a single line of text takes up, for the pivot of `transform.origin`.
+   *
+   * The line is as wide as the text measures and as tall as the font; where the box sits follows
+   * `align` and `baseline`, which decide how the text hangs from `(x, y)`. A transform without an
+   * `origin` does not use this box.
+   */
+  private lineBox(
+    ctx: ICanvasRenderingContext2D,
+    x: number,
+    y: number,
+    w: number,
+    h: number,
+  ): { x: number; y: number; width: number; height: number } {
+    const transform = this.props.transform as { origin?: unknown; skew?: unknown } | undefined;
+    // Measuring costs a little; only a transform with a pivot needs it.
+    if (!transform || (transform.origin === undefined && transform.skew === undefined)) {
+      return { x, y, width: w, height: h };
+    }
+
+    const metrics = ctx.measureText(unwrap(this.props.text)) as TextMetrics;
+    const size = this.props.font.size;
+    const ascent = metrics.fontBoundingBoxAscent ?? size * 0.8;
+    const descent = metrics.fontBoundingBoxDescent ?? size * 0.2;
+    const width = metrics.width;
+    const height = ascent + descent;
+
+    const align = String(ctx.textAlign);
+    const left =
+      align === "center" ? x - width / 2 : align === "right" || align === "end" ? x - width : x;
+
+    const baseline = String(ctx.textBaseline);
+    let top = y - ascent;
+    if (baseline === "top") top = y;
+    else if (baseline === "hanging") top = y - ascent * 0.2;
+    else if (baseline === "middle") top = y - height / 2;
+    else if (baseline === "bottom" || baseline === "ideographic") top = y - height;
+
+    return { x: left, y: top, width, height };
   }
 
   /**
@@ -658,11 +862,12 @@ export class Text extends BaseLayer<ITextProps> {
     w: number,
     textOffset = 0,
     align: string = props.align as string,
+    stroke?: StrokeOptions,
   ) {
     // If no substring colors are defined, draw normally
     if (!props.subStringColors || props.subStringColors.length === 0) {
-      DrawUtils.fillStyle(ctx, fillStyle, this.props.stroke);
-      if (props.stroke) {
+      DrawUtils.fillStyle(ctx, fillStyle, stroke);
+      if (stroke) {
         ctx.strokeText(text, x, y, w);
       } else {
         ctx.fillText(text, x, y, w);
@@ -757,9 +962,9 @@ export class Text extends BaseLayer<ITextProps> {
       if (segment.text.length === 0) continue;
 
       const segmentWidth = ctx.measureText(segment.text).width;
-      DrawUtils.fillStyle(ctx, segment.color, this.props.stroke);
+      DrawUtils.fillStyle(ctx, segment.color, stroke);
 
-      if (props.stroke) {
+      if (stroke) {
         ctx.strokeText(segment.text, currentX, y);
       } else {
         ctx.fillText(segment.text, currentX, y);

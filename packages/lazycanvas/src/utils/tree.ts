@@ -53,3 +53,40 @@ export function findLayer(roots: LayerNode | LayerNode[], id: string): LayerNode
   }
   return undefined;
 }
+
+let version = 0;
+
+/**
+ * Notes that some layer tree changed shape (a layer was added or removed), so that anything that
+ * cached a walk of the tree knows to do it again.
+ */
+export function bumpTreeVersion(): void {
+  version++;
+}
+
+/** A number that changes whenever {@link bumpTreeVersion} is called. */
+export function treeVersion(): number {
+  return version;
+}
+
+/**
+ * Calls `visit` for every layer of the trees, parents before their children and in the order they are drawn.
+ *
+ * The same walk as {@link walkLayers}, without the iterator objects that a generator makes for every layer:
+ * this one runs on every frame.
+ */
+export function forEachLayer(
+  roots: LayerNode | LayerNode[],
+  visit: (layer: LayerNode) => void,
+): void {
+  const stack: LayerNode[] = Array.isArray(roots) ? [...roots].reverse() : [roots];
+
+  while (stack.length > 0) {
+    const layer = stack.pop() as LayerNode;
+    visit(layer);
+    const children = getChildren(layer);
+    for (let i = children.length - 1; i >= 0; i--) {
+      stack.push(children[i]);
+    }
+  }
+}

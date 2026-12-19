@@ -1,6 +1,10 @@
 import { Signal, unwrap } from "../../core/Signal";
+import { isExtendedStroke } from "../../effects/compose";
+import { hasBackdropEffect } from "../../effects/registry";
 import type { AnyLayer, ICanvas, ICanvasAdapter, ICanvasRenderingContext2D } from "../../types";
 import { LayerType } from "../../types";
+import type { Later } from "../../utils/LazyUtil";
+import { createSurface } from "../../utils/createSurface";
 import { getChildren } from "../../utils/tree";
 import type { Group } from "../components/Group";
 import { Link } from "../helpers/Link";
@@ -140,6 +144,12 @@ function describeLayer(layer: AnyLayer | Group, without?: ReadonlySet<string>): 
   return text;
 }
 
+/** Whether the layer, or one inside it, shows what is under it: such a picture cannot be kept. */
+function readsBackdrop(layer: AnyLayer | Group): boolean {
+  const props = layer.props as { effects?: unknown } | undefined;
+  return hasBackdropEffect(props?.effects) || getChildren(layer).some(readsBackdrop);
+}
+
 /**
  * Keeps the picture of layers between frames so that a layer which has not changed is copied
  * instead of drawn again.
@@ -156,7 +166,8 @@ function describeLayer(layer: AnyLayer | Group, without?: ReadonlySet<string>): 
  *   in the new colour (`source-in`) instead of being blurred again, which is the part that costs.
  *
  * What is never stored: layers with a `Link`, a function, a `Buffer` or any other value that has
- * no stable description; layers with `clipPath`; and, without `cache: true`, layers without a `filter`.
+ * no stable description; layers with `clipPath` or a backdrop effect; and, without `cache: true`, layers
+ * without a `filter`.
  *
  * Only worth it for a scene that is drawn many times. A scene that is drawn once pays for every
  * stored picture and never reads it, so the cache is off unless asked for.
@@ -262,7 +273,7 @@ export class LayerCache {
       props.cache === true ||
       (this.mode === "auto" && typeof props.filter === "string" && props.filter !== "");
     if (!wanted) return "unwanted";
-    if (props.clipPath) return "unstorable";
+    if (props.clipPath || readsBackdrop(layer)) return "unstorable";
     if (layer.type === LayerType.Image && typeof props.src !== "string") return "unstorable";
 
     const reader = ctx as {
@@ -280,6 +291,8 @@ export class LayerCache {
         FLAT_FILL.has(layer.type) &&
         typeof props.color === "string" &&
         !props.shadow &&
+        !props.effects &&
+        !isExtendedStroke(props.stroke) &&
         (props.filter === undefined || PLAIN_BLUR.test(String(props.filter)));
 
       if (tintable) {
@@ -343,7 +356,7 @@ export class LayerCache {
     adapter: ICanvasAdapter | undefined,
     overrides: Record<string, unknown>,
   ): Promise<ICanvas> {
-    const surface = this.adapter.createCanvas(canvas.width, canvas.height);
+    const surface = createSurface(this.adapter, canvas.width, canvas.height);
     const sctx = surface.getContext("2d") as ICanvasRenderingContext2D & {
       setTransform: (...m: number[]) => void;
     };
@@ -378,7 +391,7 @@ export class LayerCache {
    */
   private tint(mask: ICanvas, color: string, canvas: ICanvas): ICanvas {
     const [r, g, b, a] = this.resolveColor(color);
-    const painted = this.adapter.createCanvas(canvas.width, canvas.height);
+    const painted = createSurface(this.adapter, canvas.width, canvas.height);
     const pctx = painted.getContext("2d");
     pctx.drawImage(mask, 0, 0);
     pctx.globalCompositeOperation = "source-in";
@@ -386,7 +399,7 @@ export class LayerCache {
     pctx.fillRect(0, 0, canvas.width, canvas.height);
     if (a >= 255) return painted;
 
-    const faded = this.adapter.createCanvas(canvas.width, canvas.height);
+    const faded = createSurface(this.adapter, canvas.width, canvas.height);
     const fctx = faded.getContext("2d");
     fctx.globalAlpha = a / 255;
     fctx.drawImage(painted, 0, 0);
@@ -400,7 +413,7 @@ export class LayerCache {
   private resolveColor(color: string): [number, number, number, number] {
     const known = this.colors.get(color);
     if (known) return known;
-    const probe = this.adapter.createCanvas(1, 1);
+    const probe = createSurface(this.adapter, 1, 1);
     const pctx = probe.getContext("2d");
     pctx.fillStyle = color;
     pctx.fillRect(0, 0, 1, 1);
@@ -432,7 +445,21 @@ export class LayerCache {
  * Draws one layer, through the cache of the canvas when it has one and the layer is eligible.
  * Every place that draws a layer goes through here.
  */
-export async function drawLayerCached(
+export function drawLayerCached(
+  layer: AnyLayer | Group,
+  ctx: ICanvasRenderingContext2D,
+  canvas: ICanvas,
+  manager: LayersManager,
+  debug: boolean,
+  adapter?: ICanvasAdapter,
+): Later {
+  // Without a cache the layer is drawn straight away, and nothing here is `async`.
+  if (!manager.cache) return layer.draw(ctx, canvas, manager, debug, adapter);
+  return drawThroughCache(manager.cache, layer, ctx, canvas, manager, debug, adapter);
+}
+
+async function drawThroughCache(
+  cache: LayerCache,
   layer: AnyLayer | Group,
   ctx: ICanvasRenderingContext2D,
   canvas: ICanvas,
@@ -440,8 +467,6 @@ export async function drawLayerCached(
   debug: boolean,
   adapter?: ICanvasAdapter,
 ): Promise<void> {
-  if (manager.cache && (await manager.cache.draw(layer, ctx, canvas, manager, debug, adapter))) {
-    return;
-  }
+  if (await cache.draw(layer, ctx, canvas, manager, debug, adapter)) return;
   await layer.draw(ctx, canvas, manager, debug, adapter);
 }

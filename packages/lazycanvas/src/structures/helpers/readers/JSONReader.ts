@@ -115,6 +115,7 @@ export class JSONReader {
         ) as AnyLayer[]),
       );
     }
+    JSONReader.decorParse(layer.props as { stroke?: unknown; effects?: unknown });
     switch (layer.type) {
       case LayerType.BezierCurve:
         return new Bezier(layer.props as IBezierProps, misc).setColor(JSONReader.fillParse(layer));
@@ -127,15 +128,13 @@ export class JSONReader {
       case LayerType.Text:
         return new Text(layer.props as ITextProps, misc).setColor(JSONReader.fillParse(layer));
       case LayerType.Morph:
-        return new Morph(layer.props as IMorphProps, misc).setColor(JSONReader.fillParse(layer));
+        return JSONReader.fillShape(new Morph(layer.props as IMorphProps, misc), layer);
       case LayerType.Line:
         return new Line(layer.props as ILineProps, misc).setColor(JSONReader.fillParse(layer));
       case LayerType.Path:
-        return new Path2D(layer.props as IPath2DProps, misc).setColor(JSONReader.fillParse(layer));
+        return JSONReader.fillShape(new Path2D(layer.props as IPath2DProps, misc), layer);
       case LayerType.Polygon:
-        return new Polygon(layer.props as IPolygonProps, misc).setColor(
-          JSONReader.fillParse(layer),
-        );
+        return JSONReader.fillShape(new Polygon(layer.props as IPolygonProps, misc), layer);
       case LayerType.Group:
         return new Group((layer as unknown as IGroup).props, misc).add(
           ...((layer as unknown as IGroup).layers ?? []).map((l: any) =>
@@ -145,6 +144,26 @@ export class JSONReader {
       default:
         return layer as AnyLayer;
     }
+  }
+
+  /** Turns the gradients and patterns of outlines and effects back into objects, in place. */
+  private static decorParse(props: { stroke?: unknown; effects?: unknown } | undefined): void {
+    for (const list of [props?.stroke, props?.effects]) {
+      for (const item of Array.isArray(list) ? list : [list]) {
+        const color = (item as { color?: unknown } | undefined)?.color;
+        if (!color || typeof color !== "object") continue;
+        if (color instanceof Gradient || color instanceof Pattern) continue;
+        (item as { color: unknown }).color = JSONReader.fillParse({
+          props: { color },
+        } as unknown as JSONLayer);
+      }
+    }
+  }
+
+  /** Gives a shape the fill style it was saved with; one saved without any stays unfilled. */
+  private static fillShape<T extends Morph | Path2D | Polygon>(shape: T, layer: JSONLayer): T {
+    if ((layer.props as { color?: unknown }).color) shape.setColor(JSONReader.fillParse(layer));
+    return shape;
   }
 
   /**

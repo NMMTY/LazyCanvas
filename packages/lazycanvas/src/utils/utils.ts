@@ -1,6 +1,7 @@
 import { isSignal, unwrap } from "../core";
+import { Matrix } from "../core/Matrix";
 import { Bezier, Group, Line, Path2D, Quadratic, Text } from "../structures/components";
-import { Gradient, Link, Pattern } from "../structures/helpers";
+import { Gradient, Link, Pattern, Transform, type TransformProps } from "../structures/helpers";
 import type { LayersManager } from "../structures/managers";
 import {
   type AnyCentring,
@@ -15,9 +16,9 @@ import {
   LinkType,
   type PointNumber,
   type ScaleType,
+  type ShapeStrokeOptions,
   type SubStringColor,
   TextAlign,
-  type Transform,
 } from "../types";
 import { LazyError, defaultArg } from "./LazyUtil";
 
@@ -61,6 +62,42 @@ export function isColor(v: ColorType | SubStringColor) {
   }
 
   return false;
+}
+
+/** What `parseToNormal` is told about a value, shared so that parsing does not make an object for every call. */
+export const ACROSS: Readonly<{ vertical: boolean; layer: boolean }> = Object.freeze({
+  vertical: false,
+  layer: false,
+});
+export const DOWN: Readonly<{ vertical: boolean; layer: boolean }> = Object.freeze({
+  vertical: true,
+  layer: false,
+});
+export const WITHIN: Readonly<{ vertical: boolean; layer: boolean }> = Object.freeze({
+  vertical: false,
+  layer: true,
+});
+/** The layer a value is relative to when there is none. */
+export const NO_LAYER: Readonly<{ width: number; height: number }> = Object.freeze({
+  width: 0,
+  height: 0,
+});
+
+/**
+ * A value of a layer as a number of pixels: the value itself when it already is one (almost always), parsed otherwise.
+ *
+ * @param {boolean} [vertical] - Whether a percentage is of the height of the canvas rather than its width.
+ */
+export function scalar(
+  v: ScaleType,
+  ctx: ICanvasRenderingContext2D,
+  canvas: ICanvas,
+  manager: LayersManager | undefined,
+  vertical = false,
+): number {
+  return typeof v === "number"
+    ? v
+    : parseToNormal(v, ctx, canvas, NO_LAYER, vertical ? DOWN : ACROSS, manager);
 }
 
 export function parseToNormal(
@@ -262,9 +299,18 @@ export function parseFillStyle(
   return "#000000";
 }
 
+/**
+ * Applies a layer's transform to the context.
+ *
+ * With an `origin` or a `skew` the transform is one matrix around that pivot. Without them it
+ * works as it always has: translate, rotate around the centre of the layer (text has its own
+ * rules), scale from the canvas origin, then the matrix.
+ *
+ * `layer` is the box the old rules use; `box` is where `origin` is measured, and defaults to `layer`.
+ */
 export function transform(
   ctx: ICanvasRenderingContext2D,
-  transform: Transform,
+  input: Transform | TransformProps,
   layer: { width: number; height: number; x: number; y: number; type: LayerType } = {
     width: 0,
     height: 0,
@@ -278,69 +324,81 @@ export function transform(
     fontSize: 0,
     multiline: false,
   },
-) {
-  if (transform) {
-    if (transform.translate) {
-      ctx.translate(transform.translate.x, transform.translate.y);
-    }
-    if (transform.rotate) {
-      switch (layer.type) {
-        case LayerType.Image:
-        case LayerType.Morph:
-        case LayerType.BezierCurve:
-        case LayerType.QuadraticCurve:
-        case LayerType.Line:
-        case LayerType.Polygon:
-          ctx.translate(layer.x + layer.width / 2, layer.y + layer.height / 2);
-          ctx.rotate((Math.PI / 180) * transform.rotate);
-          ctx.translate(-(layer.x + layer.width / 2), -(layer.y + layer.height / 2));
-          break;
-        case LayerType.Text:
-          if (extra.multiline) {
-            ctx.translate(layer.x + layer.width / 2, layer.y + layer.height / 2);
-            ctx.rotate((Math.PI / 180) * transform.rotate);
-            ctx.translate(-(layer.x + layer.width / 2), -(layer.y + layer.height / 2));
-          } else {
-            if (extra.textAlign === TextAlign.Center) {
-              ctx.translate(layer.x, layer.y);
-              ctx.rotate((Math.PI / 180) * transform.rotate);
-              ctx.translate(-layer.x, -layer.y);
-            } else if (extra.textAlign === TextAlign.Left || extra.textAlign === TextAlign.Start) {
-              ctx.translate(layer.x + (extra.fontSize * extra.text.length) / 2, layer.y);
-              ctx.rotate((Math.PI / 180) * transform.rotate);
-              ctx.translate(-(layer.x + (extra.fontSize * extra.text.length) / 2), -layer.y);
-            } else if (extra.textAlign === TextAlign.Right || extra.textAlign === TextAlign.End) {
-              ctx.translate(layer.x - (extra.fontSize * extra.text.length) / 2, layer.y);
-              ctx.rotate((Math.PI / 180) * transform.rotate);
-              ctx.translate(-(layer.x - (extra.fontSize * extra.text.length) / 2), -layer.y);
-            }
-          }
-          break;
-      }
-    }
-    if (transform.scale) {
-      ctx.scale(transform.scale.x, transform.scale.y);
-    }
-    if (transform.matrix) {
-      if (
-        !transform.matrix.a ||
-        !transform.matrix.b ||
-        !transform.matrix.c ||
-        !transform.matrix.d ||
-        !transform.matrix.e ||
-        !transform.matrix.f
-      )
-        throw new LazyError("The matrix transformation must be a valid matrix");
-      ctx.transform(
-        transform.matrix.a,
-        transform.matrix.b,
-        transform.matrix.c,
-        transform.matrix.d,
-        transform.matrix.e,
-        transform.matrix.f,
-      );
+  box?: { x: number; y: number; width: number; height: number },
+): Matrix | undefined {
+  if (!input) return undefined;
+  // Layers carry an empty `{}` unless a transform was given, and most never get one.
+  if (isEmptyTransform(input)) return undefined;
+  const t = Transform.from(input);
+
+  // The whole transform is worked out as numbers and handed to the context in one call: asking a
+  // canvas to translate, rotate and scale one by one costs a call into the native library each.
+  const matrix = t.legacy ? legacyMatrix(t, layer, extra) : t.toMatrix(box ?? layer);
+
+  // `rotate: 0` and the like change nothing; spare the call into the canvas.
+  if (!matrix.equals(Matrix.identity(), 0)) ctx.transform(...matrix.toArray());
+  return matrix;
+}
+
+/** Whether a transform has no field at all: a layer carries an empty `{}` unless it was given one. */
+export function isEmptyTransform(input: object): boolean {
+  for (const key in input) {
+    if ((input as Record<string, unknown>)[key] !== undefined) return false;
+  }
+  return true;
+}
+
+/** The matrix of a transform with no `origin` or `skew`: the rules from before they existed. */
+function legacyMatrix(
+  t: Transform,
+  layer: { width: number; height: number; x: number; y: number; type: LayerType },
+  extra: { text: string; textAlign: AnyTextAlign; fontSize: number; multiline: boolean },
+): Matrix {
+  // Reads every number, and rejects an incomplete matrix before anything is drawn.
+  const values = t.resolved();
+  let m = Matrix.identity();
+
+  if (t.translate !== undefined) {
+    m = m.multiply(Matrix.translation(values.translate.x, values.translate.y));
+  }
+  if (values.rotate) {
+    const rotateAround = (px: number, py: number) => {
+      m = m
+        .multiply(Matrix.translation(px, py))
+        .multiply(Matrix.rotation(values.rotate))
+        .multiply(Matrix.translation(-px, -py));
+    };
+
+    switch (layer.type) {
+      case LayerType.Image:
+      case LayerType.Morph:
+      case LayerType.BezierCurve:
+      case LayerType.QuadraticCurve:
+      case LayerType.Line:
+      case LayerType.Polygon:
+      case LayerType.Group:
+        rotateAround(layer.x + layer.width / 2, layer.y + layer.height / 2);
+        break;
+      case LayerType.Text:
+        if (extra.multiline) {
+          rotateAround(layer.x + layer.width / 2, layer.y + layer.height / 2);
+        } else if (extra.textAlign === TextAlign.Center) {
+          rotateAround(layer.x, layer.y);
+        } else if (extra.textAlign === TextAlign.Left || extra.textAlign === TextAlign.Start) {
+          rotateAround(layer.x + (extra.fontSize * extra.text.length) / 2, layer.y);
+        } else if (extra.textAlign === TextAlign.Right || extra.textAlign === TextAlign.End) {
+          rotateAround(layer.x - (extra.fontSize * extra.text.length) / 2, layer.y);
+        }
+        break;
     }
   }
+  if (t.scale !== undefined) {
+    m = m.multiply(Matrix.scaling(values.scale.x, values.scale.y));
+  }
+  if (values.matrix) {
+    m = m.multiply(values.matrix);
+  }
+  return m;
 }
 
 export function generateRandomName() {
@@ -604,7 +662,11 @@ export function resizeLayers(layers: Array<AnyLayer | Group>, ratio: number) {
         }
 
         if ("stroke" in layer.props && layer.props.stroke) {
-          layer.props.stroke.width = resize(layer.props.stroke.width, ratio) as number;
+          for (const stroke of [layer.props.stroke].flat() as ShapeStrokeOptions[]) {
+            stroke.width = resize(stroke.width, ratio) as number;
+            if (stroke.offset) stroke.offset = resize(stroke.offset, ratio) as number;
+            if (stroke.gap) stroke.gap = resize(stroke.gap, ratio) as number;
+          }
         }
 
         if (
@@ -628,19 +690,18 @@ export function resizeLayers(layers: Array<AnyLayer | Group>, ratio: number) {
         }
 
         if ("transform" in layer.props && layer.props.transform) {
-          if (layer.props.transform.translate) {
-            layer.props.transform.translate.x = resize(
-              layer.props.transform.translate.x,
-              ratio,
-            ) as number;
-            layer.props.transform.translate.y = resize(
-              layer.props.transform.translate.y,
-              ratio,
-            ) as number;
+          const t = layer.props.transform as {
+            translate?: { x: number; y: number };
+            scale?: number | { x: number; y: number };
+          };
+          // Signals and a single-number scale are left alone: there is no `{ x, y }` to resize.
+          if (t.translate && typeof t.translate === "object" && "x" in t.translate) {
+            t.translate.x = resize(t.translate.x, ratio) as number;
+            t.translate.y = resize(t.translate.y, ratio) as number;
           }
-          if (layer.props.transform.scale) {
-            layer.props.transform.scale.x = resize(layer.props.transform.scale.x, ratio) as number;
-            layer.props.transform.scale.y = resize(layer.props.transform.scale.y, ratio) as number;
+          if (t.scale && typeof t.scale === "object" && "x" in t.scale) {
+            t.scale.x = resize(t.scale.x, ratio) as number;
+            t.scale.y = resize(t.scale.y, ratio) as number;
           }
         }
       } else if (layer instanceof Group) {
@@ -650,4 +711,17 @@ export function resizeLayers(layers: Array<AnyLayer | Group>, ratio: number) {
     }
   }
   return newLayers;
+}
+
+/**
+ * Lets the event loop run, where it matters.
+ *
+ * In Node, memory held by native objects (the pixels behind every `getImageData`) is only released from
+ * the event loop; a loop made only of `await`ed promises never gives it the chance, and a few hundred frames
+ * fill gigabytes. A browser frees these in the ordinary course of garbage collection and does not need it.
+ */
+export function yieldToEventLoop(): Promise<void> {
+  return typeof setImmediate === "function"
+    ? new Promise((resolve) => setImmediate(resolve))
+    : Promise.resolve();
 }

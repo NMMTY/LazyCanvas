@@ -28,17 +28,6 @@ export function Example({ name, hideCode = false, caption }: ExampleProps) {
 
   return (
     <Column fillWidth gap="8" marginTop="8" marginBottom="16">
-      <Column
-        fillWidth
-        padding="16"
-        radius="l"
-        border="neutral-alpha-medium"
-        background="surface"
-        horizontal="center"
-        style={{ overflowX: "auto" }}
-      >
-        <Live />
-      </Column>
       {caption && (
         <Text variant="label-default-s" onBackground="neutral-weak">
           {caption}
@@ -48,6 +37,7 @@ export function Example({ name, hideCode = false, caption }: ExampleProps) {
         <CodeBlock
           marginTop="0"
           marginBottom="0"
+          preview={<Live />}
           codes={[{ code: source, language: "tsx", label: "TSX" }]}
           copyButton
         />

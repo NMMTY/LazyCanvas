@@ -1,21 +1,28 @@
+import { composeLayer, strokeFromArgs, withDecor } from "../../effects/compose";
+import type { LayerEffect } from "../../effects/types";
 import {
   type AnyCentring,
   type ColorType,
   type ICanvas,
+  type ICanvasAdapter,
   type ICanvasRenderingContext2D,
   LayerType,
   type ScaleType,
-  type StrokeOptions,
+  type ShapeStrokeOptions,
 } from "../../types";
 import {
+  DOWN,
   DrawUtils,
+  type Later,
   LazyError,
   LazyLog,
   centring,
   defaultArg,
   isColor,
   parseFillStyle,
-  parser,
+  parseToNormal,
+  scalar,
+  withFill,
 } from "../../utils";
 import type { LayersManager } from "../managers";
 import { BaseLayer, type IBaseLayer, type IBaseLayerMisc, type IBaseLayerProps } from "./BaseLayer";
@@ -59,14 +66,20 @@ export interface IPolygonProps extends IBaseLayerProps {
   };
 
   /**
-   * The fill style (color or pattern) of the layer.
+   * The fill style (color or pattern) of the layer. Without it the shape is not filled; an outline that has
+   * no color of its own is black then.
    */
-  color: ColorType;
+  color?: ColorType;
 
   /**
-   * The stroke properties of the polygon.
+   * The outline, or several of them. Without `color`, `align` and `offset` it replaces the fill.
    */
-  stroke?: StrokeOptions;
+  stroke?: ShapeStrokeOptions | ShapeStrokeOptions[];
+
+  /**
+   * Effects of the layer (backdrop blur, glow, ...), see `@nmmty/lazycanvas/effects`.
+   */
+  effects?: LayerEffect[];
 }
 
 export class Polygon extends BaseLayer<IPolygonProps> {
@@ -110,15 +123,10 @@ export class Polygon extends BaseLayer<IPolygonProps> {
   }
 
   /**
-   * Sets the stroke properties of the Polygon Layer.
-   * @param {number} [width] - The width of the stroke.
-   * @param {string} [cap] - The cap style of the stroke.
-   * @param {string} [join] - The join style of the stroke.
-   * @param {number[]} [dash] - The dash pattern of the stroke.
-   * @param {number} [dashOffset] - The dash offset of the stroke.
-   * @param {number} [miterLimit] - The miter limit of the stroke.
-   * @returns {this} The current instance for chaining.
+   * Sets the outline of the layer: options (`color`, `align`, `offset`, ...), a list of them, or the plain
+   * width with cap, join and dashes.
    */
+  setStroke(stroke: ShapeStrokeOptions | ShapeStrokeOptions[]): this;
   setStroke(
     width: number,
     cap?: CanvasLineCap,
@@ -126,15 +134,26 @@ export class Polygon extends BaseLayer<IPolygonProps> {
     dash?: number[],
     dashOffset?: number,
     miterLimit?: number,
+  ): this;
+  setStroke(
+    first: number | ShapeStrokeOptions | ShapeStrokeOptions[],
+    cap?: CanvasLineCap,
+    join?: CanvasLineJoin,
+    dash?: number[],
+    dashOffset?: number,
+    miterLimit?: number,
   ): this {
-    this.props.stroke = {
-      width,
-      cap: cap || "butt",
-      join: join || "miter",
-      dash: dash || [],
-      dashOffset: dashOffset || 0,
-      miterLimit: miterLimit || 10,
-    };
+    this.props.stroke = strokeFromArgs(first, cap, join, dash, dashOffset, miterLimit);
+    return this;
+  }
+
+  /**
+   * Sets the effects of the layer.
+   * @param {...LayerEffect} [effects] - The effects, such as `backdropBlur(20)` or `...acrylic()`.
+   * @returns {this} The current instance for chaining.
+   */
+  setEffects(...effects: LayerEffect[]): this {
+    this.props.effects = effects;
     return this;
   }
 
@@ -145,122 +164,170 @@ export class Polygon extends BaseLayer<IPolygonProps> {
    * @param {LayersManager} [manager] - The layer's manager.
    * @param {boolean} [debug] - Whether to enable debug logging.
    */
-  async draw(
+  draw(
     ctx: ICanvasRenderingContext2D,
     canvas: ICanvas,
     manager: LayersManager,
     debug: boolean,
-  ): Promise<void> {
-    const parcer = parser(ctx, canvas, manager);
-
-    const { xs, ys, w } = parcer.parseBatch({
-      xs: { v: this.props.position?.x || 0 },
-      ys: { v: this.props.position?.y || 0, options: defaultArg.vl(true) },
-      w: { v: this.props.size.width },
-    });
-
-    const h = parcer.parse(this.props.size.height, defaultArg.wh(w), defaultArg.vl(true));
+    adapter?: ICanvasAdapter,
+  ): Later {
+    const position = this.props.position;
+    const size = this.props.size;
+    const xs = scalar(position?.x || 0, ctx, canvas, manager);
+    const ys = scalar(position?.y || 0, ctx, canvas, manager, true);
+    const w = scalar(size.width, ctx, canvas, manager);
+    const h =
+      typeof size.height === "number"
+        ? size.height
+        : parseToNormal(size.height, ctx, canvas, defaultArg.wh(w), DOWN, manager);
 
     const { x, y } = centring(this.props.centring as AnyCentring, this.type, w, h, xs, ys);
-    const fillStyle = await parseFillStyle(ctx, this.props.color, {
+    // A plain colour is the fill style as it is; anything else (gradient, pattern) may have to wait.
+    const color = this.props.color;
+    const opts = {
       debug,
       layer: { width: w, height: h, x: xs, y: ys, align: this.props.centring as AnyCentring },
       manager,
-    });
+    };
+    const fill =
+      typeof color === "string" || !color ? color || undefined : parseFillStyle(ctx, color, opts);
+    return withFill(fill, (fillStyle) =>
+      withDecor(ctx, this.props, opts, (decor) => {
+        if (debug)
+          LazyLog.log("none", "Polygon:", {
+            x,
+            y,
+            w,
+            h,
+            count: this.props.size.count,
+            radius: this.props.size.radius,
+          });
 
-    if (debug)
-      LazyLog.log("none", "Polygon:", {
-        x,
-        y,
-        w,
-        h,
-        count: this.props.size.count,
-        radius: this.props.size.radius,
+        const trace = (target: ICanvasRenderingContext2D) => this.trace(target, x, y, w, h);
+        ctx.save();
+        try {
+          this.applyTransform(ctx, { x, y, width: w, height: h });
+          if (decor) {
+            composeLayer({
+              ctx,
+              canvas,
+              adapter: adapter ?? manager?.adapter,
+              props: this.props,
+              decor,
+              color: fillStyle,
+              shape: {
+                box: { x, y, width: w, height: h },
+                fill: (target) => {
+                  trace(target);
+                  target.fill();
+                },
+                stroke: (target) => {
+                  trace(target);
+                  target.stroke();
+                },
+                content: (target) => {
+                  if (fillStyle === undefined) return;
+                  trace(target);
+                  target.fillStyle = fillStyle;
+                  target.fill();
+                },
+              },
+            });
+            return;
+          }
+          trace(ctx);
+
+          // A stroke that gets this far is the plain kind: everything else is composed above.
+          const stroke = this.props.stroke as ShapeStrokeOptions | undefined;
+          DrawUtils.drawShadow(ctx, this.props.shadow);
+          DrawUtils.opacity(ctx, this.props.opacity);
+          DrawUtils.filters(ctx, this.props.filter);
+          // Nothing to fill and no outline: the shape is not there to be seen.
+          const paint = fillStyle ?? (stroke ? "#000000" : undefined);
+          if (paint === undefined) return;
+          DrawUtils.fillStyle(ctx, paint, stroke);
+
+          if (stroke) {
+            ctx.stroke();
+          } else {
+            ctx.fill();
+          }
+        } finally {
+          ctx.restore();
+        }
+      }),
+    );
+  }
+
+  /** Puts the outline of the polygon, inscribed in the box, on the context as its path. */
+  private trace(ctx: ICanvasRenderingContext2D, x: number, y: number, w: number, h: number): void {
+    ctx.beginPath();
+
+    // Calculate polygon vertices
+    const vertices: { x: number; y: number }[] = [];
+    for (let i = 0; i < this.props.size.count; i++) {
+      const angle = (i / this.props.size.count) * (2 * Math.PI) - Math.PI / 2;
+      vertices.push({
+        x: x + w / 2 + (w / 2) * Math.cos(angle),
+        y: y + h / 2 + (h / 2) * Math.sin(angle),
       });
+    }
 
-    ctx.save();
-    try {
-      ctx.beginPath();
+    if (this.props.size.radius > 0) {
+      // Draw polygon with rounded corners
+      for (let i = 0; i < vertices.length; i++) {
+        const current = vertices[i];
+        const next = vertices[(i + 1) % vertices.length];
+        const prev = vertices[(i - 1 + vertices.length) % vertices.length];
 
-      // Calculate polygon vertices
-      const vertices: { x: number; y: number }[] = [];
-      for (let i = 0; i < this.props.size.count; i++) {
-        const angle = (i / this.props.size.count) * (2 * Math.PI) - Math.PI / 2;
-        vertices.push({
-          x: x + w / 2 + (w / 2) * Math.cos(angle),
-          y: y + h / 2 + (h / 2) * Math.sin(angle),
-        });
-      }
+        // Calculate vectors from current vertex to adjacent vertices
+        const dx1 = current.x - prev.x;
+        const dy1 = current.y - prev.y;
+        const dx2 = next.x - current.x;
+        const dy2 = next.y - current.y;
 
-      if (this.props.size.radius > 0) {
-        // Draw polygon with rounded corners
-        for (let i = 0; i < vertices.length; i++) {
-          const current = vertices[i];
-          const next = vertices[(i + 1) % vertices.length];
-          const prev = vertices[(i - 1 + vertices.length) % vertices.length];
+        // Normalize vectors
+        const len1 = Math.sqrt(dx1 * dx1 + dy1 * dy1);
+        const len2 = Math.sqrt(dx2 * dx2 + dy2 * dy2);
+        const ndx1 = dx1 / len1;
+        const ndy1 = dy1 / len1;
+        const ndx2 = dx2 / len2;
+        const ndy2 = dy2 / len2;
 
-          // Calculate vectors from current vertex to adjacent vertices
-          const dx1 = current.x - prev.x;
-          const dy1 = current.y - prev.y;
-          const dx2 = next.x - current.x;
-          const dy2 = next.y - current.y;
+        // Calculate the maximum radius based on edge lengths
+        const maxRadius = Math.max(len1 / 2, len2 / 2);
+        const cornerRadius = Math.min(this.props.size.radius, maxRadius);
 
-          // Normalize vectors
-          const len1 = Math.sqrt(dx1 * dx1 + dy1 * dy1);
-          const len2 = Math.sqrt(dx2 * dx2 + dy2 * dy2);
-          const ndx1 = dx1 / len1;
-          const ndy1 = dy1 / len1;
-          const ndx2 = dx2 / len2;
-          const ndy2 = dy2 / len2;
+        // Calculate arc start and end points
+        const arcStart = {
+          x: current.x - ndx1 * cornerRadius,
+          y: current.y - ndy1 * cornerRadius,
+        };
+        const arcEnd = {
+          x: current.x + ndx2 * cornerRadius,
+          y: current.y + ndy2 * cornerRadius,
+        };
 
-          // Calculate the maximum radius based on edge lengths
-          const maxRadius = Math.max(len1 / 2, len2 / 2);
-          const cornerRadius = Math.min(this.props.size.radius, maxRadius);
-
-          // Calculate arc start and end points
-          const arcStart = {
-            x: current.x - ndx1 * cornerRadius,
-            y: current.y - ndy1 * cornerRadius,
-          };
-          const arcEnd = {
-            x: current.x + ndx2 * cornerRadius,
-            y: current.y + ndy2 * cornerRadius,
-          };
-
-          if (i === 0) {
-            ctx.moveTo(arcStart.x, arcStart.y);
-          } else {
-            ctx.lineTo(arcStart.x, arcStart.y);
-          }
-
-          // Draw arc at corner
-          ctx.arcTo(current.x, current.y, arcEnd.x, arcEnd.y, cornerRadius);
+        if (i === 0) {
+          ctx.moveTo(arcStart.x, arcStart.y);
+        } else {
+          ctx.lineTo(arcStart.x, arcStart.y);
         }
-        ctx.closePath();
-      } else {
-        // Draw polygon without rounded corners (original behavior)
-        for (let i = 0; i < vertices.length; i++) {
-          if (i === 0) {
-            ctx.moveTo(vertices[i].x, vertices[i].y);
-          } else {
-            ctx.lineTo(vertices[i].x, vertices[i].y);
-          }
+
+        // Draw arc at corner
+        ctx.arcTo(current.x, current.y, arcEnd.x, arcEnd.y, cornerRadius);
+      }
+      ctx.closePath();
+    } else {
+      // Draw polygon without rounded corners (original behavior)
+      for (let i = 0; i < vertices.length; i++) {
+        if (i === 0) {
+          ctx.moveTo(vertices[i].x, vertices[i].y);
+        } else {
+          ctx.lineTo(vertices[i].x, vertices[i].y);
         }
-        ctx.closePath();
       }
-
-      DrawUtils.drawShadow(ctx, this.props.shadow);
-      DrawUtils.opacity(ctx, this.props.opacity);
-      DrawUtils.filters(ctx, this.props.filter);
-      DrawUtils.fillStyle(ctx, fillStyle, this.props.stroke);
-
-      if (this.props.stroke) {
-        ctx.stroke();
-      } else {
-        ctx.fill();
-      }
-    } finally {
-      ctx.restore();
+      ctx.closePath();
     }
   }
 
@@ -295,7 +362,7 @@ export class Polygon extends BaseLayer<IPolygonProps> {
         radius: data.size?.radius || 0,
         count: data.size?.count || 3,
       },
-      color: data.color || "#000000",
+      color: data.color || undefined,
     };
   }
 }

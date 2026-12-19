@@ -48,6 +48,9 @@ export interface BrowserCanvasAdapterOptions {
  * Provides canvas creation, font management, and image loading for browser environments.
  */
 export class BrowserCanvasAdapter implements ICanvasAdapter {
+  /** A browser canvas breaks up thin lines when it shrinks a picture a lot in one go. */
+  readonly halveImages = true;
+
   private existingCanvas: HTMLCanvasElement | null = null;
   private readonly useImageCache: boolean;
 
@@ -148,6 +151,14 @@ export class BrowserCanvasAdapter implements ICanvasAdapter {
       this.existingCanvas.height = height;
       return this.existingCanvas as unknown as ICanvas;
     }
+    const canvas = document.createElement("canvas");
+    canvas.width = width;
+    canvas.height = height;
+    return canvas as unknown as ICanvas;
+  }
+
+  /** A new detached `<canvas>`, even when the adapter draws on a canvas of the page. */
+  createSurface(width: number, height: number): ICanvas {
     const canvas = document.createElement("canvas");
     canvas.width = width;
     canvas.height = height;
