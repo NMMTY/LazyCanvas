@@ -16,7 +16,7 @@ const AUTHORED = Symbol.for("lazycanvas.authoredProps");
  * `structuredClone` did this, but it goes through the serializer of the engine and cost about a tenth of a
  * frame for a scene of a few hundred layers, since every layer is copied back every frame.
  */
-function clonePlain<T>(value: T): T {
+export function clonePlain<T>(value: T): T {
   if (value === null || typeof value !== "object") return value;
   if (Array.isArray(value)) return value.map(clonePlain) as T;
   const proto = Object.getPrototypeOf(value);

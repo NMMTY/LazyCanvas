@@ -139,6 +139,7 @@ With the classic runtime use `/** @jsx createElement */` and import `createEleme
 | `@nmmty/lazycanvas` | `Scene`, layers, signals, layout, types | Node.js, browsers |
 | `@nmmty/lazycanvas/node` | `Exporter`, `APNGEncoder`, `readJSONFile`, `readYAMLFile` | Node.js only |
 | `@nmmty/lazycanvas/fonts` | Bundled Geist fonts (~2.7 MB, opt-in) | Anywhere |
+| `@nmmty/lazycanvas/effects` | Layer effects: `acrylic`, `frostedGlass`, `glow`, `noise`, ... | Anywhere |
 | `@nmmty/lazycanvas/jsx-runtime` | Automatic JSX runtime | Anywhere |
 
 The main entry point has no Node.js built-ins, so bundlers need no polyfills.

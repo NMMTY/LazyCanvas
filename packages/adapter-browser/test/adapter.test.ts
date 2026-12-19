@@ -76,6 +76,21 @@ describe("BrowserCanvasAdapter canvases", () => {
   });
 });
 
+describe("BrowserCanvasAdapter surfaces", () => {
+  it("asks for large images to be shrunk in steps", () => {
+    expect(new BrowserCanvasAdapter().halveImages).toBe(true);
+  });
+
+  it("hands out a new canvas even when it draws on one of the page", () => {
+    const visible = document.createElement("canvas");
+    const adapter = new BrowserCanvasAdapter(visible);
+    const surface = adapter.createSurface(20, 10);
+    expect(surface).not.toBe(visible);
+    expect([surface.width, surface.height]).toEqual([20, 10]);
+    expect([visible.width, visible.height]).toEqual([300, 150]);
+  });
+});
+
 describe("BrowserCanvasAdapter fonts", () => {
   it("cannot register from a path and says why", () => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});

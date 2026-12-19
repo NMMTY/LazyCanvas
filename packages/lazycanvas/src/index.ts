@@ -6,6 +6,10 @@ export * from "./types";
 export * from "./helpers";
 export * from "./core";
 
+// The effects themselves (and the presets) live in "@nmmty/lazycanvas/effects".
+export { registerEffect } from "./effects/registry";
+export type * from "./effects/types";
+
 // Only the helpers that are meant for application and adapter code; the rest
 // of ./utils (draw helpers, layout bookkeeping, parsers) is internal.
 export { LazyError } from "./utils/LazyUtil";

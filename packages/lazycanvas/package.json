@@ -62,6 +62,16 @@
         "default": "./dist/fonts/index.js"
       }
     },
+    "./effects": {
+      "import": {
+        "types": "./dist/effects/index.d.mts",
+        "default": "./dist/effects/index.mjs"
+      },
+      "require": {
+        "types": "./dist/effects/index.d.ts",
+        "default": "./dist/effects/index.js"
+      }
+    },
     "./jsx-runtime": {
       "import": {
         "types": "./dist/jsx-runtime.d.mts",
@@ -88,6 +98,7 @@
     "*": {
       "node": ["./dist/node/index.d.ts"],
       "fonts": ["./dist/fonts/index.d.ts"],
+      "effects": ["./dist/effects/index.d.ts"],
       "jsx-runtime": ["./dist/jsx-runtime.d.ts"],
       "jsx-dev-runtime": ["./dist/jsx-dev-runtime.d.ts"]
     }

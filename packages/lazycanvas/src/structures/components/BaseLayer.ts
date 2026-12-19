@@ -16,6 +16,7 @@ import {
   LazyError,
   authoredProps,
   bumpTreeVersion,
+  clonePlain,
   generateID,
   isColor,
   isEmptyTransform,
@@ -220,6 +221,10 @@ export class BaseLayer<T extends IBaseLayerProps> implements IBaseLayer {
     // Signals are taken out of the props below, which edits the object in place. A transform that
     // other layers share must keep its signals for them.
     if (props.transform instanceof Transform) props.transform = props.transform.clone();
+    // The same goes for effects and outlines, which are often shared too (a preset).
+    const decor = props as { effects?: unknown; stroke?: unknown };
+    if (decor.effects) decor.effects = clonePlain(decor.effects);
+    if (decor.stroke) decor.stroke = clonePlain(decor.stroke);
     this.extractSignals(this.props, "");
     this._bindings = [...this._signals].map(([path, signal]) => ({
       signal,
@@ -291,12 +296,13 @@ export class BaseLayer<T extends IBaseLayerProps> implements IBaseLayer {
       } else if (
         value &&
         typeof value === "object" &&
-        !Array.isArray(value) &&
+        // Arrays are left alone, except the lists of effects and outlines, whose items are options.
+        (!Array.isArray(value) || currentPath === "effects" || currentPath === "stroke") &&
         !(value instanceof Gradient) &&
         !(value instanceof Pattern) &&
         !(value instanceof Link)
       ) {
-        // Recursively process nested objects (but not arrays or special types)
+        // Recursively process nested objects (but not other arrays or special types)
         this.extractSignals(value, currentPath);
       }
     }

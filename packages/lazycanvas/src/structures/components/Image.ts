@@ -6,6 +6,7 @@ import {
   LayerType,
   type RadiusCorner,
   type ScaleType,
+  type ShapeStrokeOptions,
 } from "../../types";
 import {
   DrawUtils,
@@ -17,6 +18,9 @@ import {
   loadImageFallback,
   parser,
 } from "../../utils";
+import { composeLayer, strokeFromArgs, withDecor } from "../../effects/compose";
+import { downscaled } from "../../utils/downscale";
+import type { LayerEffect } from "../../effects/types";
 import { Link } from "../helpers";
 import type { LayersManager } from "../managers";
 import { BaseLayer, type IBaseLayer, type IBaseLayerMisc, type IBaseLayerProps } from "./BaseLayer";
@@ -60,6 +64,13 @@ export interface IImageProps extends IBaseLayerProps {
   placeholder?: false | { color?: string; stroke?: string };
 
   /**
+   * Whether a picture shrunk to less than half its size is halved in steps first, which keeps thin lines
+   * whole. It makes the first draw of a large picture slower. By default it follows the adapter: on in the
+   * browser, off elsewhere.
+   */
+  downscale?: boolean;
+
+  /**
    * The size of the image, including width, height, and radius.
    */
   size: {
@@ -78,6 +89,16 @@ export interface IImageProps extends IBaseLayerProps {
      */
     radius?: { [corner in RadiusCorner]?: ScaleType };
   };
+
+  /**
+   * The outline around the box of the image (rounded as `size.radius` says), or several of them.
+   */
+  stroke?: ShapeStrokeOptions | ShapeStrokeOptions[];
+
+  /**
+   * Effects of the layer (glow, tint, ...), see `@nmmty/lazycanvas/effects`.
+   */
+  effects?: LayerEffect[];
 }
 
 /**
@@ -143,6 +164,41 @@ export class Image extends BaseLayer<IImageProps> {
     return this;
   }
   /**
+   * Sets the outline of the layer: options (`color`, `align`, `offset`, ...), a list of them, or the plain
+   * width with cap, join and dashes.
+   */
+  setStroke(stroke: ShapeStrokeOptions | ShapeStrokeOptions[]): this;
+  setStroke(
+    width: number,
+    cap?: CanvasLineCap,
+    join?: CanvasLineJoin,
+    dash?: number[],
+    dashOffset?: number,
+    miterLimit?: number,
+  ): this;
+  setStroke(
+    first: number | ShapeStrokeOptions | ShapeStrokeOptions[],
+    cap?: CanvasLineCap,
+    join?: CanvasLineJoin,
+    dash?: number[],
+    dashOffset?: number,
+    miterLimit?: number,
+  ): this {
+    this.props.stroke = strokeFromArgs(first, cap, join, dash, dashOffset, miterLimit);
+    return this;
+  }
+
+  /**
+   * Sets the effects of the layer.
+   * @param {...LayerEffect} [effects] - The effects, such as `glow("#fff", 20)`.
+   * @returns {this} The current instance for chaining.
+   */
+  setEffects(...effects: LayerEffect[]): this {
+    this.props.effects = effects;
+    return this;
+  }
+
+  /**
    * Draws the Image Layer on the canvas.
    * @param {SKRSContext2D} [ctx] - The canvas rendering context.
    * @param {Canvas | SvgCanvas} [canvas] - The canvas instance.
@@ -207,28 +263,76 @@ export class Image extends BaseLayer<IImageProps> {
       );
     }
 
-    ctx.save();
-    try {
-      this.applyTransform(ctx, { x, y, width: w, height: h });
-      DrawUtils.drawShadow(ctx, this.props.shadow);
-      DrawUtils.opacity(ctx, this.props.opacity);
-      DrawUtils.filters(ctx, this.props.filter);
-
-      if (Object.keys(rad).length > 0) {
-        ctx.beginPath();
-        DrawUtils.roundedRect(ctx, x, y, w, h, rad);
-        ctx.closePath();
-        ctx.clip();
+    const rounded = Object.keys(rad).length > 0;
+    const trace = (target: ICanvasRenderingContext2D) => {
+      target.beginPath();
+      if (rounded) DrawUtils.roundedRect(target, x, y, w, h, rad);
+      else target.rect(x, y, w, h);
+      target.closePath();
+    };
+    const surfaces = adapter ?? manager?.adapter;
+    const halving = this.props.downscale ?? surfaces?.halveImages;
+    const content = (target: ICanvasRenderingContext2D) => {
+      if (rounded) {
+        trace(target);
+        target.clip();
       }
+      if (!image) return this.drawPlaceholder(target, x, y, w, h);
+      // How large the picture is on the canvas decides how far it has to be shrunk first.
+      const m = halving && surfaces && target.getTransform?.();
+      const picture = m
+        ? downscaled(image, w * Math.hypot(m.a, m.b), h * Math.hypot(m.c, m.d), surfaces)
+        : image;
+      target.drawImage(picture, x, y, w, h);
+    };
 
-      if (image) {
-        ctx.drawImage(image, x, y, w, h);
-      } else {
-        this.drawPlaceholder(ctx, x, y, w, h);
+    // An image has nothing for a plain stroke to replace, so any stroke is composed.
+    const decorated = {
+      effects: this.props.effects,
+      stroke: this.props.stroke && [this.props.stroke].flat(),
+    };
+    const opts = {
+      debug,
+      layer: { width: w, height: h, x: xs, y: ys, align: this.props.centring as AnyCentring },
+      manager,
+    };
+
+    await withDecor(ctx, decorated, opts, (decor) => {
+      ctx.save();
+      try {
+        this.applyTransform(ctx, { x, y, width: w, height: h });
+        if (decor) {
+          composeLayer({
+            ctx,
+            canvas,
+            adapter: adapter ?? manager?.adapter,
+            props: this.props,
+            decor,
+            color: undefined,
+            keepContent: true,
+            shape: {
+              box: { x, y, width: w, height: h },
+              fill: (target) => {
+                trace(target);
+                target.fill();
+              },
+              stroke: (target) => {
+                trace(target);
+                target.stroke();
+              },
+              content,
+            },
+          });
+          return;
+        }
+        DrawUtils.drawShadow(ctx, this.props.shadow);
+        DrawUtils.opacity(ctx, this.props.opacity);
+        DrawUtils.filters(ctx, this.props.filter);
+        content(ctx);
+      } finally {
+        ctx.restore();
       }
-    } finally {
-      ctx.restore();
-    }
+    });
   }
 
   /**

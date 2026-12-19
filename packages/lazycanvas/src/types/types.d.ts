@@ -207,6 +207,26 @@ export type StrokeOptions = {
   miterLimit?: number;
 };
 
+/**
+ * The stroke of a shape, image or text layer.
+ *
+ * Without `color`, `align`, `offset` and `gap` it works as it always has: the layer is drawn as an outline in its
+ * own `color` instead of being filled. With a `color` the layer is filled (or drawn) and outlined.
+ */
+export type ShapeStrokeOptions = StrokeOptions & {
+  /** The colour, gradient or pattern of the outline. */
+  color?: ColorType;
+  /** Where the outline lies against the edge of the shape (default `"center"`). */
+  align?: "inside" | "center" | "outside";
+  /** Moves the outline away from the edge: outwards when positive, inwards when negative. */
+  offset?: number;
+  /**
+   * Clear space between the edge of the shape and the outline, which then lies wholly outside, or inside with
+   * `align: "inside"`. `offset` is added to it.
+   */
+  gap?: number;
+};
+
 export interface ILayoutProps {
   width?: ScaleType;
   height?: ScaleType;

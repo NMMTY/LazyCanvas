@@ -1,6 +1,6 @@
 ---
 title: "Effects"
-summary: "Shadows, opacity, CSS filters, transforms and blend modes."
+summary: "Glass and other effects, outlines, shadows, opacity, CSS filters, transforms and blend modes."
 updatedAt: "2026-10-09T12:00:00.000Z"
 navIcon: "code"
 ---
@@ -17,6 +17,76 @@ Every layer accepts the same set of visual effects.
 | `transform` | `transform: { rotate: 20, scale: 1.2, translate: { x: 10, y: 0 } }` — `rotate` is in degrees. See [Transforms](#transforms) |
 | `globalComposite` | `globalComposite: "multiply"` — any canvas blend mode |
 | `visible`, `zIndex` | Set through the second constructor argument, or as props in JSX / React |
+| `effects` | `effects: acrylic()` — `Morph`, `Polygon`, `Path2D`, `Image` and `Text`. See [Layer effects](#layer-effects) |
+| `stroke` | `stroke: { width: 4, color: "#fff", align: "outside" }` — see [Outlines](#outlines) |
+
+## Layer effects
+
+<Example name="glass" caption="Acrylic and frosted glass over the same background: what is under the panel is blurred." />
+
+`Morph`, `Polygon`, `Path2D`, `Image` and `Text` take a list of `effects`. A `filter` changes the layer itself; a backdrop effect changes what is **under** it, which is what glass needs.
+
+```ts
+import { acrylic, glow } from "@nmmty/lazycanvas/effects";
+
+new Morph({
+  size: { width: 320, height: 180, radius: { all: 24 } },
+  effects: [...acrylic({ color: "rgba(0, 0, 0, 0.25)", blur: 24 }), glow("#7c3aed", 24)],
+});
+```
+
+| Effect | What it does | Where |
+| --- | --- | --- |
+| `backdropBlur(radius, { saturate, brightness })` | Blurs what is under the layer | under, cut to the shape |
+| `glow(color, blur, { spread, strength })` | Light around the shape | behind, outside only |
+| `tint(color)` | A colour, gradient or pattern over the shape | inside |
+| `noise(opacity, { size, seed })` | Film grain, the same in every frame | inside |
+| `innerShadow(color, blur, { offsetX, offsetY })` | A shadow cast inwards from the edge | inside |
+
+Every effect also accepts `opacity` and `blend`, and its numbers can be signals. `acrylic()` and `frostedGlass()` are ready lists (`color`, `blur`, `saturate`, `noise`) to spread into `effects`.
+
+- Where an effect goes follows from its type; the order of the list only matters between effects of the same place.
+- A `Morph`, `Polygon` or `Path2D` with no `color` is not filled. Under a backdrop effect, a translucent colour tints the glass.
+- `opacity` fades the whole layer, effects included. A `shadow` is cast once by the fill and outlines together, and under glass only outside the shape.
+- Distances of effects (blur, spread, offsets) are canvas pixels.
+- Effects are plain data, so they survive JSON and YAML.
+- A layer with a backdrop effect is drawn again in every frame: the layer cache and baking leave it alone.
+- Safari has no `ctx.filter`, so the backdrop is blurred there by shrinking and enlarging the picture: coarser, and without `saturate` and `brightness`.
+
+Your own effect is a `stage` and a `render` function:
+
+```ts
+import { registerEffect } from "@nmmty/lazycanvas/effects";
+
+registerEffect("scanlines", {
+  stage: "inside", // "backdrop" | "behind" | "inside" | "over"
+  render({ ctx, width, height, options }) {
+    ctx.fillStyle = options.color;
+    for (let y = 0; y < height; y += 4) ctx.fillRect(0, y, width, 1);
+  },
+});
+
+new Morph({ effects: [{ type: "scanlines", color: "#00000055" }] });
+```
+
+## Outlines
+
+<Example name="outline" caption="Two rings, a dashed one held away from the edge, one inside a polygon, and one around glyphs." />
+
+A `stroke` with a `color` is drawn **with** the fill. `Image` layers can be outlined too, around their box and its rounded corners.
+
+```ts
+stroke: { width: 4, color: "#fff", gap: 6 } // a ring 6px away from the shape
+stroke: [{ width: 4, color: "#f472b6" }, { width: 2, color: gradient, align: "outside", offset: 8 }]
+```
+
+- `color` — a colour, gradient or pattern.
+- `align` — `"inside"`, `"center"` (default) or `"outside"`.
+- `gap` — clear space between the shape and the outline, in canvas pixels. The outline goes outside, or inside with `align: "inside"`.
+- `offset` — moves the outline outwards (positive) or inwards (negative), added to `align` and `gap`.
+- `width`, `cap`, `join`, `dash`, `dashOffset`, `miterLimit` — as before.
+
+Without `color`, `align`, `offset` and `gap` a `stroke` still does what it always did: the shape is drawn as an outline in its own `color` (black if it has none) instead of being filled. `Line`, `Bezier` and `Quadratic` are lines themselves and ignore these four.
 
 ## Transforms
 

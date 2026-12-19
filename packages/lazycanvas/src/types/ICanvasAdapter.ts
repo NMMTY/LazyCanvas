@@ -150,6 +150,16 @@ export type ImageSource = string | ArrayBuffer | Uint8Array;
  */
 export interface ICanvasAdapter {
   createCanvas(width: number, height: number): ICanvas;
+  /**
+   * A new off-screen canvas, for adapters whose `createCanvas` may hand out a canvas that is already
+   * on the screen. Effects, the layer cache and baking draw on these; without the method `createCanvas` is used.
+   */
+  createSurface?(width: number, height: number): ICanvas;
+  /**
+   * Set by an adapter whose canvas breaks up thin lines when it shrinks a picture to less than half. `Image`
+   * layers then shrink in steps unless their `downscale` says otherwise.
+   */
+  readonly halveImages?: boolean;
   fonts: IFontsAdapter;
   loadImage(src: ImageSource): Promise<any>;
   Path2D?: any;

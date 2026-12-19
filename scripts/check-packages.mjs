@@ -113,6 +113,7 @@ try {
     "@nmmty/lazycanvas",
     "@nmmty/lazycanvas/node",
     "@nmmty/lazycanvas/fonts",
+    "@nmmty/lazycanvas/effects",
     "@nmmty/lazycanvas/jsx-runtime",
     "@nmmty/lazycanvas/jsx-dev-runtime",
     "@nmmty/adapter-node",

@@ -11,9 +11,19 @@ the project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html
 
 ## [1.3.0]
 
-`@nmmty/lazycanvas` 1.3.0 and `@nmmty/adapter-node` 1.1.1; `@nmmty/adapter-browser` and `@nmmty/adapter-react` are unchanged.
+`@nmmty/lazycanvas` 1.3.0, `@nmmty/adapter-node` 1.1.1, `@nmmty/adapter-browser` 1.3.0; `@nmmty/adapter-react` are unchanged.
 
 ### Added
+- **Layer effects** (`@nmmty/lazycanvas`): `Morph`, `Polygon`, `Path2D`, `Image` and `Text` take `effects`, a list
+  of plain data. Built in: `backdropBlur`, `tint`, `noise`, `glow` and `innerShadow`, with the presets `acrylic()`
+  and `frostedGlass()`, all from the new `@nmmty/lazycanvas/effects` entry point. `registerEffect` adds your own.
+  Layers with a backdrop effect are left out of the layer cache and of baking.
+- **Outlines of their own** (`@nmmty/lazycanvas`): `stroke` accepts `color` (also a gradient or pattern), `align`
+  (`inside`, `center`, `outside`), `offset` and `gap` (clear space between the shape and the outline), and may be a list. With a `color` the layer is filled **and**
+  outlined. `Image` layers can be outlined. A stroke without these four draws as before.
+- `ICanvasAdapter.createSurface` (optional): a new off-screen canvas. `BrowserCanvasAdapter` implements it, so that
+  effects do not draw over a canvas the adapter was given.
+
 - **`new Scene(w, h, { bake: true })`** (`@nmmty/lazycanvas`): the layers that stay the same from one frame to the
   next are drawn once onto a picture of their own, and the picture is copied from then on. Nothing is declared:
   every frame each layer is described by its props after layout and animation and the transform it is drawn
@@ -147,6 +157,12 @@ the project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html
 - `scene.addAnimation` throws if the timeline was moved back while other animations are still running;
   call `clearAnimations()` and `resetTimeline()` first.
 
+- The `stroke` prop of the five layers above is typed `ShapeStrokeOptions | ShapeStrokeOptions[]`: TypeScript code
+  that reads `layer.props.stroke.width` has to narrow it first.
+- **`Morph`, `Polygon` and `Path2D` with no `color` are no longer filled black.** `color` is optional in their props
+  and `layer.props.color` may be missing. An outline with no colour of its own is still black. Code that relied on
+  the default has to set `color: "#000000"`.
+
 ### Fixed
 
 - A `Polygon` ignored its `transform`; it is applied now.
@@ -155,6 +171,11 @@ the project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html
   `seek(time)` pins the next `after()` to a time. Animations started by `at()` no longer run one step ahead.
 - A `transform.matrix` with a `0` component (no skew, no offset) was rejected as invalid.
 - A tween that should end at exactly its duration could be one step short of it because of rounding.
+- With `new BrowserCanvasAdapter(canvas)`, the layer cache and `bake` no longer resize and wipe that canvas: their
+  off-screen pictures are made with `createSurface`, so this needs `@nmmty/adapter-browser` 1.3.0.
+- In the browser, `Image` layers shrunk to less than half their size no longer break thin lines into dots: the picture
+  is halved in steps first, and the halved copies are kept with the image. `downscale` on the layer turns this off, or
+  on elsewhere; `ICanvasAdapter.halveImages` sets the default.
 
 ## [1.2.0]
 

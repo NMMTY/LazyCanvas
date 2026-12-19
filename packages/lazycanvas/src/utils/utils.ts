@@ -16,6 +16,7 @@ import {
   LinkType,
   type PointNumber,
   type ScaleType,
+  type ShapeStrokeOptions,
   type SubStringColor,
   TextAlign,
 } from "../types";
@@ -661,7 +662,11 @@ export function resizeLayers(layers: Array<AnyLayer | Group>, ratio: number) {
         }
 
         if ("stroke" in layer.props && layer.props.stroke) {
-          layer.props.stroke.width = resize(layer.props.stroke.width, ratio) as number;
+          for (const stroke of [layer.props.stroke].flat() as ShapeStrokeOptions[]) {
+            stroke.width = resize(stroke.width, ratio) as number;
+            if (stroke.offset) stroke.offset = resize(stroke.offset, ratio) as number;
+            if (stroke.gap) stroke.gap = resize(stroke.gap, ratio) as number;
+          }
         }
 
         if (

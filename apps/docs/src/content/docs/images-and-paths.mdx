@@ -29,6 +29,16 @@ new Image({ src, size: { width: 200, height: 200 }, placeholder: false }); // re
 
 With `placeholder: false` the rest of the frame is still drawn before `renderFrame` rejects.
 
+## Large pictures
+
+A browser canvas that shrinks a picture to less than half in one go breaks thin lines into dots, so there `Image` halves it in steps first. `@napi-rs/canvas` does not need that and is left alone. `downscale` overrides the default:
+
+```ts
+new Image({ src, size: { width: 160, height: 160 }, downscale: false }); // quicker first draw
+```
+
+It costs a few milliseconds for a large picture. The browser adapter keeps a picture loaded from a URL, and the halved copies with it, so an animation pays that once. A picture that is loaded anew every time (binary `src`, or any `src` with `NodeCanvasAdapter`) is halved anew every time.
+
 In the browser, images are requested with `crossOrigin = "anonymous"`. Remote hosts must send CORS headers, otherwise the load fails (and a canvas that drew a cross-origin image without CORS cannot be exported).
 
 ## Lines and curves

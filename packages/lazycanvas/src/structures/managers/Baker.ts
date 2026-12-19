@@ -1,6 +1,8 @@
 import { Signal } from "../../core/Signal";
+import { hasBackdropEffect } from "../../effects/registry";
 import type { AnyLayer, ICanvas, ICanvasAdapter, ICanvasRenderingContext2D } from "../../types";
 import { type Later, isLater } from "../../utils/LazyUtil";
+import { createSurface } from "../../utils/createSurface";
 import { getChildren } from "../../utils/tree";
 import type { Group } from "../components/Group";
 import { Link } from "../helpers/Link";
@@ -172,7 +174,7 @@ function hashValue(value: unknown, depth: number): boolean {
  */
 function hashLayer(layer: AnyLayer | Group): boolean {
   const props = (layer.props ?? {}) as Record<string, unknown>;
-  if (props.bake === false || props.clipPath) return false;
+  if (props.bake === false || props.clipPath || hasBackdropEffect(props.effects)) return false;
   const composite = props.globalComposite;
   if (composite !== undefined && composite !== "source-over") return false;
 
@@ -208,7 +210,7 @@ type Matrix = { a: number; b: number; c: number; d: number; e: number; f: number
  * transform they are drawn under), not from whether they were touched, so changing a layer in place is seen.
  * A layer that is animated at the moment simply does not belong to a run, and the ones around it do.
  *
- * Not baked: layers with a blend mode other than `source-over`, `clipPath` layers, layers holding a link or
+ * Not baked: layers with a blend mode other than `source-over`, `clipPath` layers, backdrop effects, layers holding a link or
  * binary data, layers with `bake: false`, and anything the layer cannot describe. What a layer shows without
  * its props saying so (a font that is registered later) is not seen; the baker is cleared when fonts are added.
  *
@@ -453,7 +455,7 @@ export class Baker {
     canvas: ICanvas,
     paint: RunPainter,
   ): Later {
-    const surface = this.adapter.createCanvas(canvas.width, canvas.height);
+    const surface = createSurface(this.adapter, canvas.width, canvas.height);
     const sctx = surface.getContext("2d") as ICanvasRenderingContext2D & {
       setTransform: (...m: number[]) => void;
     };
@@ -515,7 +517,7 @@ export class Baker {
       this.scratch.width !== canvas.width ||
       this.scratch.height !== canvas.height
     ) {
-      this.scratch = this.adapter.createCanvas(canvas.width, canvas.height);
+      this.scratch = createSurface(this.adapter, canvas.width, canvas.height);
     }
     const target = this.scratch.getContext("2d");
     const start = flush(target);
