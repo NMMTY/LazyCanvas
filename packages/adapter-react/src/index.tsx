@@ -224,6 +224,50 @@ function setRef(ref: unknown, instance: unknown): void {
     (ref as { current: unknown }).current = instance;
 }
 
+/**
+ * The props with every pattern whose scene is written in JSX (`src: { width, height, layers: <Group>…</Group> }`)
+ * replaced by one whose layers are real layers. Only plain objects and arrays are looked into, a few levels
+ * deep (`color`, `stroke[].color`, the colour of an effect); the props given are left as they are.
+ */
+export function withPatternLayers<T>(
+  value: T,
+  convert: (layers: unknown) => unknown,
+  depth = 4,
+): T {
+  if (value instanceof lc.Pattern) {
+    const src = value.src;
+    if (!lc.isPatternScene(src)) return value;
+    const list = (Array.isArray(src.layers) ? src.layers : [src.layers]).flat(
+      Number.POSITIVE_INFINITY,
+    );
+    if (!list.some((item) => React.isValidElement(item))) return value;
+    const layers = convert(list);
+    return new lc.Pattern({
+      props: { type: value.type, src: { width: src.width, height: src.height, layers } },
+    }) as T;
+  }
+  if (depth <= 0 || value === null || typeof value !== "object") return value;
+  if (Array.isArray(value)) {
+    let changed = false;
+    const out = value.map((item) => {
+      const next = withPatternLayers(item, convert, depth - 1);
+      if (next !== item) changed = true;
+      return next;
+    });
+    return (changed ? out : value) as T;
+  }
+  if (Object.getPrototypeOf(value) !== Object.prototype) return value;
+  let out: Record<string, unknown> | null = null;
+  for (const [key, item] of Object.entries(value)) {
+    const next = withPatternLayers(item, convert, depth - 1);
+    if (next !== item) {
+      out ??= { ...(value as Record<string, unknown>) };
+      out[key] = next;
+    }
+  }
+  return (out ?? value) as T;
+}
+
 function instantiateLayer(
   LayerClass: any,
   props: Record<string, any>,
@@ -231,7 +275,10 @@ function instantiateLayer(
   adapter: ICanvasAdapter,
   ref?: unknown,
 ): any {
-  const { children: _c, ref: _r, ...layerProps } = props;
+  const { children: _c, ref: _r, ...rawProps } = props;
+  const layerProps = withPatternLayers(rawProps, (layers) =>
+    createElementTree(layers as React.ReactElement[], adapter),
+  );
   const instance = new LayerClass(layerProps, {});
   setRef(ref, instance);
 

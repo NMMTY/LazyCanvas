@@ -10,6 +10,7 @@ import type {
 } from "../types";
 import { LazyError, isLater } from "../utils/LazyUtil";
 import { createSurface as offscreen } from "../utils/createSurface";
+import { contextRatio, scaleFilter } from "../utils/pixelRatio";
 import { parseFillStyle } from "../utils/utils";
 import { getEffect } from "./registry";
 import { drawShadowOnly, sampleCanvas } from "./surfaces";
@@ -272,6 +273,9 @@ function drawComposed(
   const matrix = ctx.getTransform?.();
   if (!matrix) throw new LazyError("Effects and moved outlines need ctx.getTransform()");
   const { a, b, c, d, e, f } = matrix;
+  // Blurs and shadows are measured in pixels of the canvas: on a canvas with more pixels than the
+  // scene, they are that much larger.
+  const ratio = contextRatio(ctx);
 
   // --- Where on the canvas the layer can reach -----------------------------
   const scale = Math.max(Math.hypot(a, b), Math.hypot(c, d));
@@ -291,7 +295,7 @@ function drawComposed(
   }
   const blur = /blur\(\s*([\d.]+)/.exec(props.filter || "");
   if (blur) reach = Math.max(reach, Number(blur[1]) * 3);
-  const pad = Math.ceil(ringReach * scale + reach) + 2;
+  const pad = Math.ceil(ringReach * scale + reach * ratio) + 2;
 
   let left = -pad;
   let top = -pad;
@@ -433,6 +437,7 @@ function drawComposed(
       fillPaint,
       supportsFilter,
       cacheKey: adapter,
+      pixelRatio: ratio,
     };
     effect.definition.render(env);
     if (effect.definition.stage === "backdrop" || effect.definition.stage === "inside") {
@@ -474,9 +479,9 @@ function drawComposed(
         cast.ctx,
         outline.surface,
         shadow.color,
-        shadow.blur || 0,
-        shadow.offsetX || 0,
-        shadow.offsetY || 0,
+        (shadow.blur || 0) * ratio,
+        (shadow.offsetX || 0) * ratio,
+        (shadow.offsetY || 0) * ratio,
       );
       cast.ctx.globalCompositeOperation = "destination-out";
       cast.ctx.drawImage(outline.surface, 0, 0);
@@ -504,12 +509,12 @@ function drawComposed(
 
     ctx.globalAlpha = opacity;
     ctx.globalCompositeOperation = composite;
-    if (props.filter) ctx.filter = props.filter;
+    if (props.filter) ctx.filter = scaleFilter(props.filter, ratio);
     if (shadow && backdrops.length === 0) {
       ctx.shadowColor = shadow.color;
-      ctx.shadowBlur = shadow.blur || 0;
-      ctx.shadowOffsetX = shadow.offsetX || 0;
-      ctx.shadowOffsetY = shadow.offsetY || 0;
+      ctx.shadowBlur = (shadow.blur || 0) * ratio;
+      ctx.shadowOffsetX = (shadow.offsetX || 0) * ratio;
+      ctx.shadowOffsetY = (shadow.offsetY || 0) * ratio;
     }
     ctx.drawImage(layer.surface, left, top);
   } finally {

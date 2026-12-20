@@ -42,9 +42,9 @@ export class Link {
   /**
    * Constructs a new Link instance.
    * @param {Object} [opts] - Optional properties for the link.
-   * @param {ILink} [opts.props] - The link properties.
+   * @param {Partial<ILink>} [opts.props] - The link properties; what is left out gets its default.
    */
-  constructor(opts?: { props?: ILink }) {
+  constructor(opts?: { props?: Partial<ILink> }) {
     this.source = opts?.props?.source || "";
     this.type = opts?.props?.type || LinkType.Width;
     this.additionalSpacing = opts?.props?.additionalSpacing || 0;

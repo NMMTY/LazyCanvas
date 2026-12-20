@@ -3,6 +3,7 @@ import { hasBackdropEffect } from "../../effects/registry";
 import type { AnyLayer, ICanvas, ICanvasAdapter, ICanvasRenderingContext2D } from "../../types";
 import { type Later, isLater } from "../../utils/LazyUtil";
 import { createSurface } from "../../utils/createSurface";
+import { pixelRatioOf, setPixelRatio } from "../../utils/pixelRatio";
 import { getChildren } from "../../utils/tree";
 import type { Group } from "../components/Group";
 import { Link } from "../helpers/Link";
@@ -456,6 +457,8 @@ export class Baker {
     paint: RunPainter,
   ): Later {
     const surface = createSurface(this.adapter, canvas.width, canvas.height);
+    // It stands in for the canvas, so the layers drawn on it are measured the same way.
+    setPixelRatio(surface, pixelRatioOf(canvas));
     const sctx = surface.getContext("2d") as ICanvasRenderingContext2D & {
       setTransform: (...m: number[]) => void;
     };

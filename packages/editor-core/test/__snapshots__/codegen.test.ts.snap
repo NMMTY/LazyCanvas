@@ -1,0 +1,73 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`toNodeCode > keeps the logic and comments of the code 1`] = `
+"import { NodeCanvasAdapter } from "@nmmty/adapter-node";
+import { Gradient, Group, Morph, Scene, Text } from "@nmmty/lazycanvas";
+import { Exporter } from "@nmmty/lazycanvas/node";
+
+const theme = { accent: "#7c3aed", radius: 16 };
+const sky = new Gradient({ props: { type: "linear", points: [{ x: 0, y: 0 }, { x: 320, y: 0 }], stops: [{ color: "#0ea5e9", offset: 0 }, { color: "#7c3aed", offset: 1 }] } });
+
+function Badge() {
+  const dots = [0, 1, 2];
+  return (
+    new Group({
+      layout: { width: 320, height: 120, justifyContent: "center", alignItems: "center", gap: 8 },
+    }).add(
+      new Morph({
+        color: sky,
+        size: { width: 320, height: 120, radius: { all: theme.radius } },
+        layout: { position: "absolute", top: 0, left: 0 },
+      }),
+      /* the dots */
+      ...dots.map((i) => (
+        new Morph({
+          color: theme.accent,
+          size: { width: 20 + i * 10, height: 20, radius: { all: 10 } },
+        })
+      )),
+      new Group({ layout: { width: 40, height: 40 } }).add(
+        new Morph({ color: "#fff", size: { width: 40, height: 40 } }),
+      ),
+    )
+  );
+}
+
+const scene = new Scene(320, 120, { adapter: new NodeCanvasAdapter() });
+scene.load(Badge());
+await new Exporter(scene).export("png", { name: "badge", saveAsFile: true });
+"
+`;
+
+exports[`toNodeCode > keeps the logic and comments of the code 2`] = `
+"/** @jsxImportSource @nmmty/lazycanvas */
+// Save as a .tsx file. With tsconfig \`"jsx": "react-jsx"\` and \`"jsxImportSource": "@nmmty/lazycanvas"\`
+// the pragma above is not needed.
+import { NodeCanvasAdapter } from "@nmmty/adapter-node";
+import { Gradient, Group, Morph, Scene, Text } from "@nmmty/lazycanvas";
+import { Exporter } from "@nmmty/lazycanvas/node";
+
+const theme = { accent: "#7c3aed", radius: 16 };
+const sky = new Gradient({ props: { type: "linear", points: [{ x: 0, y: 0 }, { x: 320, y: 0 }], stops: [{ color: "#0ea5e9", offset: 0 }, { color: "#7c3aed", offset: 1 }] } });
+
+function Badge() {
+  const dots = [0, 1, 2];
+  return (
+    <Group layout={{ width: 320, height: 120, justifyContent: "center", alignItems: "center", gap: 8 }}>
+      <Morph color={sky} size={{ width: 320, height: 120, radius: { all: theme.radius } }} layout={{ position: "absolute", top: 0, left: 0 }} />
+      {/* the dots */}
+      {dots.map((i) => (
+        <Morph key={i} color={theme.accent} size={{ width: 20 + i * 10, height: 20, radius: { all: 10 } }} />
+      ))}
+      <group layout={{ width: 40, height: 40 }}>
+        <Morph color="#fff" size={{ width: 40, height: 40 }} />
+      </group>
+    </Group>
+  );
+}
+
+const scene = new Scene(320, 120, { adapter: new NodeCanvasAdapter() });
+scene.load(Badge());
+await new Exporter(scene).export("png", { name: "badge", saveAsFile: true });
+"
+`;

@@ -1,4 +1,4 @@
-import { Gradient, type IGradient, type IPattern, Pattern } from "../";
+import { Gradient, type IGradient, type IPattern, Pattern, isPatternScene } from "../";
 import { isSignal } from "../../../core";
 import { type AnyLayer, type ICanvasAdapter, type JSONLayer, LayerType } from "../../../types";
 import { LazyError, LazyLog } from "../../../utils";
@@ -108,6 +108,23 @@ export class JSONReader {
     layer: JSONLayer | IGroup | Group,
     misc?: IBaseLayerMisc,
   ): AnyLayer | Group {
+    const parsed = JSONReader.layerParseOwn(layer, misc);
+    // Layers inside a layer that is not a group (a `Morph` holding its content).
+    const inner = (layer as { layers?: unknown }).layers;
+    if (!(parsed instanceof Group) && Array.isArray(inner) && inner.length > 0) {
+      parsed.add(
+        ...inner.map((l: any) =>
+          JSONReader.layerParse(l, { id: l.id, zIndex: l.zIndex, visible: l.visible }),
+        ),
+      );
+    }
+    return parsed;
+  }
+
+  private static layerParseOwn(
+    layer: JSONLayer | IGroup | Group,
+    misc?: IBaseLayerMisc,
+  ): AnyLayer | Group {
     if (layer instanceof Group) {
       return new Group(layer.props, misc).add(
         ...(layer.layers.map((l: any) =>
@@ -180,14 +197,20 @@ export class JSONReader {
         switch (layer.props.color?.fillType) {
           case "gradient":
             return new Gradient({ props: layer.props.color as IGradient });
-          case "pattern":
-            return new Pattern()
-              .setType((layer.props.color as IPattern).type)
-              .setSrc(
-                typeof (layer.props.color as IPattern).src === "string"
-                  ? (layer.props.color as IPattern).src
-                  : JSONReader.read((layer.props.color as IPattern).src as unknown as IOLazyCanvas),
-              );
+          case "pattern": {
+            const src = (layer.props.color as IPattern).src;
+            return new Pattern().setType((layer.props.color as IPattern).type).setSrc(
+              typeof src === "string"
+                ? src
+                : isPatternScene(src)
+                  ? {
+                      width: src.width,
+                      height: src.height,
+                      layers: JSONReader.layersParse(src.layers as Array<JSONLayer | IGroup>),
+                    }
+                  : JSONReader.read(src as unknown as IOLazyCanvas),
+            );
+          }
           default:
             return layer.props.color;
         }

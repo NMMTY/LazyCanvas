@@ -14,7 +14,6 @@ import {
   LazyError,
   LazyLog,
   createPath2D,
-  generateID,
   isColor,
   parseFillStyle,
   resolvePath2D,
@@ -49,17 +48,15 @@ export interface IPath2DProps extends IBaseLayerProps {
  * path-building methods (`moveTo`, `lineTo`, `rect`, ...).
  */
 export class Path2D extends BaseLayer<IPath2DProps> {
-  id: string;
+  // Set by BaseLayer from the props (or `misc`): declared only, so that no field initialiser resets them.
+  declare id: string;
   type: LayerType.Path = LayerType.Path;
-  zIndex: number;
-  visible: boolean;
+  declare zIndex: number;
+  declare visible: boolean;
   props: IPath2DProps;
 
   constructor(props?: IPath2DProps, misc?: IBaseLayerMisc) {
     super(LayerType.Path, props || ({} as IPath2DProps), misc);
-    this.id = misc?.id || generateID(LayerType.Path);
-    this.zIndex = misc?.zIndex || 1;
-    this.visible = misc?.visible || true;
     this.props = props ? props : ({} as IPath2DProps);
     this.props = this.validateProps(this.props);
   }

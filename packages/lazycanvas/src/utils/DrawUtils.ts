@@ -1,14 +1,17 @@
 import { type Signal, unwrap } from "../core/Signal";
 import type { ICanvasRenderingContext2D } from "../types";
 import type { StrokeOptions } from "../types";
+import { contextRatio, scaleFilter } from "./pixelRatio";
 
 export class DrawUtils {
   static drawShadow(ctx: ICanvasRenderingContext2D, shadow: any) {
     if (shadow) {
+      // Shadows are measured in pixels of the canvas, not of the scene.
+      const ratio = contextRatio(ctx);
       ctx.shadowColor = shadow.color;
-      ctx.shadowBlur = shadow.blur || 0;
-      ctx.shadowOffsetX = shadow.offsetX || 0;
-      ctx.shadowOffsetY = shadow.offsetY || 0;
+      ctx.shadowBlur = (shadow.blur || 0) * ratio;
+      ctx.shadowOffsetX = (shadow.offsetX || 0) * ratio;
+      ctx.shadowOffsetY = (shadow.offsetY || 0) * ratio;
     }
   }
 
@@ -67,7 +70,7 @@ export class DrawUtils {
 
   static filters(ctx: ICanvasRenderingContext2D, filters: string | null | undefined) {
     if (filters) {
-      ctx.filter = filters;
+      ctx.filter = scaleFilter(filters, contextRatio(ctx));
     }
   }
 

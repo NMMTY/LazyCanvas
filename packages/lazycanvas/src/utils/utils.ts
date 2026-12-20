@@ -21,13 +21,14 @@ import {
   TextAlign,
 } from "../types";
 import { LazyError, defaultArg } from "./LazyUtil";
+import { sceneSize } from "./pixelRatio";
 
 export function generateID(type: string) {
   return `${type}-${Math.random().toString(36).substr(2, 9)}`;
 }
 
-const percentReg = /^(\d+)%$/;
-const pxReg = /^(\d+)px$/;
+const percentReg = /^(-?\d+(?:\.\d+)?)%$/;
+const pxReg = /^(-?\d+(?:\.\d+)?)px$/;
 const canvasReg = /^(vw|vh|vmin|vmax)$/;
 const linkReg = /^(link-w|link-h|link-x|link-y)-([A-Za-z0-9_]+)-(\d+(.\d+)?)$/;
 
@@ -122,14 +123,14 @@ export function parseToNormal(
           ? layer.height
           : layer.width
         : options.vertical
-          ? canvas.height
-          : canvas.width;
+          ? sceneSize(canvas).height
+          : sceneSize(canvas).width;
       return (Number.parseFloat(v) / 100) * base;
     }
     if (pxReg.test(v)) return Number.parseFloat(v);
 
     if (canvasReg.test(v)) {
-      const base = options.layer ? layer : canvas;
+      const base = options.layer ? layer : sceneSize(canvas);
       switch (v) {
         case "vw":
           return base.width;
