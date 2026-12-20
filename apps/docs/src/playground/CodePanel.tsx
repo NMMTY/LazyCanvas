@@ -7,6 +7,27 @@ import styles from "./playground.module.scss";
 
 export type CodeTab = "tsx" | "json" | "node";
 
+let typesLoaded: Promise<void> | null = null;
+
+/** Gives the editor the declarations of LazyCanvas, its React adapter and React, once. */
+function loadTypes(monaco: Monaco) {
+  typesLoaded ??= fetch("/playground/types")
+    .then((r) => (r.ok ? (r.json() as Promise<Record<string, string>>) : Promise.reject(new Error(r.statusText))))
+    .then((files) => {
+      const ts = monaco.languages.typescript;
+      for (const [file, text] of Object.entries(files)) ts.typescriptDefaults.addExtraLib(text, `file:///${file}`);
+      ts.typescriptDefaults.setDiagnosticsOptions({
+        noSemanticValidation: false,
+        noSyntaxValidation: false,
+        // "Cannot find module" for an import the playground does not offer: the analysis says it better.
+        diagnosticCodesToIgnore: [2307, 2792],
+      });
+    })
+    .catch(() => {
+      typesLoaded = null;
+    });
+}
+
 /** The Monaco editor instance. */
 export type CodeEditor = Parameters<OnMount>[0];
 
@@ -72,12 +93,18 @@ export function CodePanel(props: CodePanelProps) {
     const ts = monaco.languages.typescript;
     ts.typescriptDefaults.setCompilerOptions({
       target: ts.ScriptTarget.ES2020,
-      jsx: ts.JsxEmit.Preserve,
+      module: ts.ModuleKind.ESNext,
+      jsx: ts.JsxEmit.ReactJSX,
+      jsxImportSource: "react",
       allowNonTsExtensions: true,
       moduleResolution: ts.ModuleResolutionKind.NodeJs,
+      esModuleInterop: true,
+      skipLibCheck: true,
+      strict: false,
     });
-    // The types of the packages are not loaded yet: only syntax errors and ours are shown.
+    // Until the types of the packages are in, only syntax errors and ours are shown.
     ts.typescriptDefaults.setDiagnosticsOptions({ noSemanticValidation: true, noSyntaxValidation: false });
+    loadTypes(monaco);
     props.onEditorReady(ed, monaco);
   };
 

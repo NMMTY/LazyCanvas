@@ -26,7 +26,12 @@ image the way you would in Figma and copy the code into your own app. This packa
 | Broken code | The canvas keeps the last good render with an error banner; canvas editing waits until the code runs again. |
 | Undo | One history over the text of the code (Monaco's); a drag is one step. |
 | Formatting | Only what an edit touches changes, in the style of its neighbours. Whole-file formatting only on the Format button. |
-| Gradients, patterns, links | Written as `new Gradient({ props: { … } })` so they can be patched; simple builder chains are read, others are locked. |
+| Gradients, patterns, links | Written as `new Gradient({ props: { … } })` so they can be patched field by field (`["color", "stops", "#1", "color"]` edits one stop). Builder chains of setters (`new Gradient().setType(…).setStops(…)`) are read and shown, but their fields are locked; setting the whole value replaces the chain. Anything else is locked. |
+| Effects | Read from the functions of `@nmmty/lazycanvas/effects` (`glow("#fff", 12, { spread: 4 })`): a field is a positional parameter or a key of the options, and a missing options object is written when a field needs it. Presets (`acrylic()`, `frostedGlass()`) are edited by their options; next to other effects they are spread (`[...acrylic(), glow(…)]`). New effects are written as these calls. Effects from `registerEffect` are code only. Only names imported from the package count: a local `glow` is not an effect function. |
+| Lists | Effects, strokes, gradient stops and points, control points and coloured text ranges are lists as the code writes them. `#n` in a path is the n-th item written in the code, spreads included (a plain `n` is the n-th item at run time). Adding an item turns a single value into a list. |
+| Units | Lengths show their unit: `px` (a number, or `"12px"` kept as a string), `%`, `vw/vh/vmin/vmax`, `auto` in a flex layout, and links. A new link is written `new Link({ props: { source, type, additionalSpacing } })`; a `"link-w-id-10"` string stays a string. Switching unit converts the drawn size where it can. |
+| Selection across edits | Edits are mapped through a line diff of the code (several small edits), so a selected element between two changes (an import added above it, a prop changed below it) keeps its place. |
+| Type checking | Monaco gets the declarations of `@nmmty/lazycanvas`, `@nmmty/adapter-react` and React from `/playground/types`, a JSON file made at build time (~430 kB, loaded with the editor). `csstype` is a stub. |
 | Dragging | While dragging, the planned prop changes are applied to a draft of the code, which is run and drawn once per animation frame (running the profile card takes ~7 ms). Only the drop is committed, as one undo step. |
 | Layers the scene holds directly | The layout pass sizes and places every root layer to the whole canvas, whatever its own `position` and `size`. The editor follows the library: root layers cannot be moved or resized on the canvas. |
 | Line breaks | All code is kept with `\n` line breaks (templates, saved drafts, the editor model): offsets into the code would not match otherwise. |
@@ -59,7 +64,8 @@ image the way you would in Figma and copy the code into your own app. This packa
 1. **`editor-core`** (this package): run TSX, map layers to code, patch the AST, generate Node.js and JSON, apply
    JSON edits.
 2. `/playground`: canvas, selection, move and resize, basic inspector, Monaco, undo, autosave, templates.
-3. Every prop and layer type, units and `Link`, effects, gradients and patterns.
+3. Every prop and layer type, units and `Link`, effects, gradients and patterns, Monaco types. Library additions:
+   lengths with a fraction or a sign (`"12.5%"`), and optional `props` for `new Gradient/Pattern/Link`.
 4. Point handles and `Path2D`, nested scenes, snapping and rulers, in-place text, the image proxy, export, library
    additions.
 
@@ -68,12 +74,16 @@ image the way you would in Figma and copy the code into your own app. This packa
 ```ts
 import {
   runSource,      // code → { result: { width, height, roots, layers, sourceOf(layer), layersOf(element) }, diagnostics }
-  SourceModel,    // describe(element, path), setProp, removeProp, insertElement, removeElement, moveElement
-  applyChanges,   // several prop changes → new code and one edit (one undo step)
+  SourceModel,    // describe(element, path), setProp, removeProp, items, insertItem, removeItem,
+                  // insertElement, removeElement, moveElement
+  applyChanges,   // several prop changes (set, remove, insert or remove a list item) → new code and one edit
+  helperCall,     // an effect as the call of its function: glow("#fff", 12, { spread: 4 })
+  readUnit, writeUnit, convertUnit, // lengths and their units, links included
   toNodeCode,     // code → Node.js script, { variant: "classic" | "jsx" }
   toJSONDocument, // run result → JSON for JSONReader
   applyJSONEdit,  // edited JSON → new code
-  applyEdits, mapOffset, diffEdit, // text edit helpers; mapOffset keeps a selection across edits
+  applyEdits, mapOffset, diffEdit, diffEdits, // text edits; mapOffset over diffEdits keeps a selection
+  moveMode, planMove, resizeTarget, planResize, sizePath, // dragging on the canvas
 } from "@nmmty/editor-core";
 ```
 

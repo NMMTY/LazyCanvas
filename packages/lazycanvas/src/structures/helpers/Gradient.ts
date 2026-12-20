@@ -108,9 +108,9 @@ export class Gradient implements IGradient {
   /**
    * Constructs a new Gradient instance.
    * @param {Object} [opts] - Optional properties for the gradient.
-   * @param {IGradient} [opts.props] - The gradient properties.
+   * @param {Partial<IGradient>} [opts.props] - The gradient properties; what is left out gets its default.
    */
-  constructor(opts?: { props?: IGradient }) {
+  constructor(opts?: { props?: Partial<IGradient> }) {
     this.type = opts?.props?.type || GradientType.Linear;
     this.points = opts?.props?.points || [];
     this.stops = opts?.props?.stops || [];

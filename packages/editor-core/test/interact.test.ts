@@ -129,3 +129,40 @@ describe("resizing", () => {
     expect(after.x + after.width).toBe(400);
   });
 });
+
+describe("lines", () => {
+  const lines = `import { Scene, Group, Line, Bezier } from "@nmmty/adapter-react";
+
+export default function Card() {
+  return (
+    <Scene width={400} height={200}>
+      <Group>
+        <Line id="l" color="#fff" position={{ x: 10, y: 20, endX: 110, endY: 40 }} stroke={{ width: 2 }} />
+        <Bezier
+          id="b"
+          color="#fff"
+          position={{ x: 0, y: 0, endX: 100, endY: 0 }}
+          controlPoints={[{ x: 30, y: 50 }, { x: 70, y: 50 }]}
+          stroke={{ width: 2 }}
+        />
+      </Group>
+    </Scene>
+  );
+}
+`;
+
+  it("moves every point of a line or curve with it, and does not resize it", async () => {
+    const { run, model, byId } = await render(lines);
+    const r = applyChanges(lines, [
+      ...planMove(moveMode(byId("l"), run, model), 5, 10),
+      ...planMove(moveMode(byId("b"), run, model), 1, 2),
+    ]);
+    if (!r.ok) throw new Error(r.reason);
+    expect(r.source).toContain("position={{ x: 15, y: 30, endX: 115, endY: 50 }}");
+    expect(r.source).toContain("position={{ x: 1, y: 2, endX: 101, endY: 2 }}");
+    expect(r.source).toContain("controlPoints={[{ x: 31, y: 52 }, { x: 71, y: 52 }]}");
+    expect(resizeTarget(byId("l"), run, model)).toEqual({
+      reason: "A line is shaped by its points.",
+    });
+  });
+});

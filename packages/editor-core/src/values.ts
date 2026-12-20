@@ -48,9 +48,9 @@ export function toCodeValue(value: unknown): CodeValue {
   if (Array.isArray(value)) return value.map(toCodeValue);
   if (typeof value === "object") {
     // `instanceof` rather than constructor names, which a minifier renames.
-    if (value instanceof Link) return construct("Link", value.toJSON() as never);
-    if (value instanceof Gradient) return construct("Gradient", value.toJSON() as never);
-    if (value instanceof Pattern) return construct("Pattern", value.toJSON() as never);
+    if (value instanceof Link) return constructCode("Link", value.toJSON() as never);
+    if (value instanceof Gradient) return constructCode("Gradient", value.toJSON() as never);
+    if (value instanceof Pattern) return constructCode("Pattern", value.toJSON() as never);
     const plain = Object.getPrototypeOf(value) === Object.prototype;
     const json =
       !plain && typeof (value as { toJSON?: unknown }).toJSON === "function"
@@ -58,8 +58,8 @@ export function toCodeValue(value: unknown): CodeValue {
         : value;
     const data = json as Record<string, unknown>;
     if (data && typeof data === "object" && !Array.isArray(data)) {
-      if (data.fillType === "gradient") return construct("Gradient", data);
-      if (data.fillType === "pattern") return construct("Pattern", data);
+      if (data.fillType === "gradient") return constructCode("Gradient", data);
+      if (data.fillType === "pattern") return constructCode("Pattern", data);
       const out: Record<string, CodeValue> = {};
       for (const [key, item] of Object.entries(data)) {
         if (item !== undefined) out[key] = toCodeValue(item);
@@ -71,7 +71,7 @@ export function toCodeValue(value: unknown): CodeValue {
   return undefined;
 }
 
-function construct(name: string, props: Record<string, unknown>): RawCode {
+function constructCode(name: string, props: Record<string, unknown>): RawCode {
   const { fillType: _ignored, ...rest } = props;
   const inner = printValue(toCodeValue(rest));
   return new RawCode(`new ${name}({ props: ${inner} })`, [{ name, from: "@nmmty/lazycanvas" }]);
@@ -121,10 +121,20 @@ export function nest(path: readonly string[], value: CodeValue): CodeValue {
 export type Literal = { ok: true; value: unknown } | { ok: false };
 
 /**
- * The value of an expression made of literals only: strings, numbers, booleans, `null`,
- * `undefined`, and arrays and objects of those.
+ * Makes the value of a call or `new` whose arguments are literals: a gradient, a pattern, a link
+ * or an effect. `null` when the editor does not know what the callee makes.
  */
-export function evalLiteral(node: t.Node): Literal {
+export type Construct = (
+  node: t.CallExpression | t.NewExpression,
+  args: unknown[],
+) => Literal | null;
+
+/**
+ * The value of an expression made of literals only: strings, numbers, booleans, `null`,
+ * `undefined`, and arrays and objects of those; with `construct`, also the values it knows how to
+ * make, such as `new Gradient({ props: { … } })` or `glow("#fff", 12)`.
+ */
+export function evalLiteral(node: t.Node, construct?: Construct): Literal {
   const n = unwrap(node);
   switch (n.type) {
     case "StringLiteral":
@@ -141,15 +151,22 @@ export function evalLiteral(node: t.Node): Literal {
         : { ok: false };
     case "UnaryExpression": {
       if (n.operator !== "-" && n.operator !== "+") return { ok: false };
-      const inner = evalLiteral(n.argument);
+      const inner = evalLiteral(n.argument, construct);
       if (!inner.ok || typeof inner.value !== "number") return { ok: false };
       return { ok: true, value: n.operator === "-" ? -inner.value : inner.value };
     }
     case "ArrayExpression": {
       const out: unknown[] = [];
       for (const el of n.elements) {
-        if (!el || el.type === "SpreadElement") return { ok: false };
-        const item = evalLiteral(el);
+        if (!el) return { ok: false };
+        if (el.type === "SpreadElement") {
+          // `[...acrylic(), glow(…)]`: a spread of a list the editor can make.
+          const spread = evalLiteral(el.argument, construct);
+          if (!spread.ok || !Array.isArray(spread.value)) return { ok: false };
+          out.push(...spread.value);
+          continue;
+        }
+        const item = evalLiteral(el, construct);
         if (!item.ok) return { ok: false };
         out.push(item.value);
       }
@@ -161,11 +178,24 @@ export function evalLiteral(node: t.Node): Literal {
         if (prop.type !== "ObjectProperty") return { ok: false };
         const key = propertyKey(prop);
         if (key === null) return { ok: false };
-        const item = evalLiteral(prop.value);
+        const item = evalLiteral(prop.value, construct);
         if (!item.ok) return { ok: false };
         out[key] = item.value;
       }
       return { ok: true, value: out };
+    }
+    case "NewExpression":
+    case "CallExpression": {
+      if (!construct) return { ok: false };
+      const args: unknown[] = [];
+      for (const arg of n.arguments) {
+        if (arg.type === "SpreadElement" || arg.type === "ArgumentPlaceholder")
+          return { ok: false };
+        const item = evalLiteral(arg, construct);
+        if (!item.ok) return { ok: false };
+        args.push(item.value);
+      }
+      return construct(n, args) ?? { ok: false };
     }
     default:
       return { ok: false };

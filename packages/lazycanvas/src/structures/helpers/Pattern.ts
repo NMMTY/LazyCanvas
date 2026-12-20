@@ -33,7 +33,7 @@ export class Pattern implements IPattern {
   type: AnyPatternType;
   src: string | LazyCanvas;
 
-  constructor(opts?: { props?: IPattern }) {
+  constructor(opts?: { props?: Partial<IPattern> }) {
     this.type = opts?.props?.type || PatternType.Repeat;
     this.src = opts?.props?.src || "";
   }

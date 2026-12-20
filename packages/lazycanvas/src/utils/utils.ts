@@ -26,8 +26,8 @@ export function generateID(type: string) {
   return `${type}-${Math.random().toString(36).substr(2, 9)}`;
 }
 
-const percentReg = /^(\d+)%$/;
-const pxReg = /^(\d+)px$/;
+const percentReg = /^(-?\d+(?:\.\d+)?)%$/;
+const pxReg = /^(-?\d+(?:\.\d+)?)px$/;
 const canvasReg = /^(vw|vh|vmin|vmax)$/;
 const linkReg = /^(link-w|link-h|link-x|link-y)-([A-Za-z0-9_]+)-(\d+(.\d+)?)$/;
 

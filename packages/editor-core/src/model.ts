@@ -9,6 +9,14 @@ import {
   mapOffset,
 } from "./edits";
 import {
+  BUILDER_METHODS,
+  CORE_MODULE,
+  EFFECTS_MODULE,
+  EFFECT_HELPERS,
+  type EffectHelper,
+  VALUE_CLASSES,
+} from "./helpers";
+import {
   type Parsed,
   attrName,
   lineIndent,
@@ -22,6 +30,7 @@ import {
 import {
   type CodeValue,
   type ImportSpec,
+  type Literal,
   evalLiteral,
   importsOf,
   isConstructedValue,
@@ -53,7 +62,38 @@ export interface PropChange {
   element: number;
   path: readonly string[];
   value: CodeValue | typeof REMOVE;
+  /**
+   * `insert` adds `value` at the end of the list at `path` (`spread`: as `...value`);
+   * `remove-item` removes its item at `index`. See {@link SourceModel.items}.
+   */
+  op?: "insert" | "remove-item";
+  spread?: boolean;
+  index?: number;
 }
+
+/** One item of a list prop (`effects`, the stops of a gradient, …) as the code writes it. */
+export interface ItemState {
+  /**
+   * The path to the item for {@link SourceModel.describe} and {@link SourceModel.setProp}, and to
+   * its fields with a key added: `[...path, "#2"]` for the third item of a list, the path of the
+   * prop itself when it holds a single value.
+   */
+  path: string[];
+  start: number;
+  end: number;
+  /** Written as `...item`, such as `...acrylic()`. */
+  spread: boolean;
+  /** The effect function it is made with (`glow`, `acrylic`, …). */
+  helper: string | null;
+  state: PropState;
+}
+
+/** How a list prop is written. */
+export type ItemsState =
+  | { kind: "absent" }
+  /** `single` when the prop holds one value that is not a list literal, such as `acrylic()`. */
+  | { kind: "items"; items: ItemState[]; single: boolean; traced: boolean }
+  | { kind: "expression"; code: string; reason: string; start: number; end: number };
 
 /** Where a path into a prop leads. */
 type Location =
@@ -61,10 +101,21 @@ type Location =
   | { kind: "node"; node: t.Node; traced: boolean; attr: t.JSXAttribute | null }
   /** Into an object literal that has no such key yet. */
   | { kind: "missing"; object: t.ObjectExpression; path: string[]; traced: boolean }
+  /**
+   * To an argument of an effect function that is not written yet: `glow("#fff", 12)` has no
+   * options. `fill` are the arguments to write before it, `path` the fields inside it.
+   */
+  | {
+      kind: "missing-arg";
+      call: t.CallExpression;
+      fill: CodeValue[];
+      path: string[];
+      traced: boolean;
+    }
   /** The element has no such attribute. */
   | { kind: "no-attribute"; spread: boolean }
   /** Somewhere the editor cannot follow. */
-  | { kind: "locked"; node: t.Node; reason: string };
+  | { kind: "locked"; node: t.Node; reason: string; imported?: { module: string; name: string } };
 
 const MAX_TRACE = 32;
 
@@ -134,6 +185,7 @@ export class SourceModel {
             }
           : { kind: "absent" };
       case "missing":
+      case "missing-arg":
         return { kind: "absent" };
       case "locked":
         return {
@@ -143,35 +195,106 @@ export class SourceModel {
           start: loc.node.start as number,
           end: loc.node.end as number,
         };
-      case "node": {
-        if (loc.node.type === "JSXAttribute") {
-          return {
-            kind: "literal",
-            value: true,
-            traced: false,
-            start: loc.node.start as number,
-            end: loc.node.end as number,
-          };
-        }
-        const literal = evalLiteral(loc.node);
-        if (literal.ok) {
-          return {
-            kind: "literal",
-            value: literal.value,
-            traced: loc.traced,
-            start: loc.node.start as number,
-            end: loc.node.end as number,
-          };
-        }
-        return {
-          kind: "expression",
-          code: this.text(loc.node),
-          reason: loc.traced ? "Computed by the code it refers to." : "Computed by an expression.",
-          start: loc.node.start as number,
-          end: loc.node.end as number,
-        };
-      }
+      case "node":
+        return this.nodeState(loc.node, loc.traced);
     }
+  }
+
+  private nodeState(node: t.Node, traced: boolean): PropState {
+    if (node.type === "JSXAttribute") {
+      return {
+        kind: "literal",
+        value: true,
+        traced: false,
+        start: node.start as number,
+        end: node.end as number,
+      };
+    }
+    const literal = this.evaluate(node);
+    if (literal.ok) {
+      return {
+        kind: "literal",
+        value: literal.value,
+        traced,
+        start: node.start as number,
+        end: node.end as number,
+      };
+    }
+    return {
+      kind: "expression",
+      code: this.text(node),
+      reason: traced ? "Computed by the code it refers to." : "Computed by an expression.",
+      start: node.start as number,
+      end: node.end as number,
+    };
+  }
+
+  /** The value of a node made of literals and of the values the editor knows how to make. */
+  evaluate(node: t.Node): Literal {
+    return evalLiteral(node, (call, args) => {
+      const callee = call.callee;
+      if (
+        call.type === "CallExpression" &&
+        callee.type === "MemberExpression" &&
+        !callee.computed &&
+        callee.property.type === "Identifier"
+      ) {
+        // A builder chain: `new Gradient().setType("linear").setStops(…)`.
+        const target = this.evaluate(callee.object);
+        if (!target.ok || target.value === null || typeof target.value !== "object") return null;
+        const methods = BUILDER_METHODS.get(target.value.constructor);
+        const method = callee.property.name;
+        if (!methods?.has(method)) return null;
+        try {
+          (target.value as Record<string, (...a: unknown[]) => unknown>)[method](...args);
+        } catch {
+          return { ok: false };
+        }
+        return { ok: true, value: target.value };
+      }
+      if (call.callee.type !== "Identifier") return null;
+      const imported = this.importOf(call.callee);
+      if (!imported) return null;
+      try {
+        if (call.type === "NewExpression" && imported.module === CORE_MODULE) {
+          const Class = VALUE_CLASSES[imported.name as keyof typeof VALUE_CLASSES];
+          return Class ? { ok: true, value: new Class(...(args as [never])) } : null;
+        }
+        if (call.type === "CallExpression" && imported.module === EFFECTS_MODULE) {
+          const helper = EFFECT_HELPERS[imported.name];
+          return helper ? { ok: true, value: helper.run(...args) } : null;
+        }
+      } catch {
+        return { ok: false };
+      }
+      return null;
+    });
+  }
+
+  /** The module and name an identifier is imported as, when it is. */
+  importOf(id: t.Identifier): { module: string; name: string } | null {
+    const loc = this.findBinding(id);
+    return loc.kind === "locked" && loc.imported ? loc.imported : null;
+  }
+
+  /** The effect function a call is, with its name. */
+  private helperOf(node: t.Node): { name: string; helper: EffectHelper } | null {
+    const n = unwrap(node);
+    if (n.type !== "CallExpression" || n.callee.type !== "Identifier") return null;
+    const imported = this.importOf(n.callee);
+    if (!imported || imported.module !== EFFECTS_MODULE) return null;
+    const helper = EFFECT_HELPERS[imported.name];
+    return helper ? { name: imported.name, helper } : null;
+  }
+
+  /** `Gradient`, `Pattern` or `Link` when the node is `new` of one of them. */
+  private classOf(node: t.Node): string | null {
+    const n = unwrap(node);
+    if (n.type !== "NewExpression" || n.callee.type !== "Identifier") return null;
+    const imported = this.importOf(n.callee);
+    return imported && imported.module === CORE_MODULE && imported.name in VALUE_CLASSES
+      ? imported.name
+      : null;
   }
 
   private text(node: t.Node): string {
@@ -236,7 +359,7 @@ export class SourceModel {
       if (target.kind !== "node") return target;
       const inner = this.descend(target.node, path, true, depth + 1);
       // A key missing from a constant: adding it there would be a surprise, so leave it to the code.
-      if (inner.kind === "missing") {
+      if (inner.kind === "missing" || inner.kind === "missing-arg") {
         return {
           kind: "locked",
           node: n,
@@ -249,6 +372,26 @@ export class SourceModel {
     if (path.length === 0) return { kind: "node", node: n, traced, attr: null };
 
     const [key, ...rest] = path;
+    // `new Gradient({ props: { … } })`: its fields are those of `props`.
+    if (n.type === "NewExpression" && this.classOf(n)) {
+      const arg = n.arguments[0];
+      if (!arg || arg.type !== "ObjectExpression") {
+        return { kind: "locked", node: n, reason: "Made without a props object." };
+      }
+      return this.descend(arg, ["props", ...path], traced, depth + 1);
+    }
+    // `glow("#fff", 12, { spread: 4 })`: its fields are its parameters and its options.
+    const helper = n.type === "CallExpression" ? this.helperOf(n) : null;
+    if (helper && n.type === "CallExpression") {
+      return this.descendCall(n, helper.helper, path, traced, depth);
+    }
+    if (n.type === "ArrayExpression" && /^#\d+$/.test(key)) {
+      // An item of the list as the code writes it, spreads included.
+      const item = n.elements[Number(key.slice(1))];
+      if (!item) return { kind: "locked", node: n, reason: "No such item in the list." };
+      const inner = item.type === "SpreadElement" ? item.argument : item;
+      return this.descend(inner, rest, traced, depth + 1);
+    }
     if (n.type === "ObjectExpression") {
       let found: t.ObjectProperty | null = null;
       let spreadAfter = false;
@@ -277,6 +420,43 @@ export class SourceModel {
       return this.descend(item, rest, traced, depth + 1);
     }
     return { kind: "locked", node: n, reason: "Computed by an expression." };
+  }
+
+  private descendCall(
+    call: t.CallExpression,
+    helper: EffectHelper,
+    path: readonly string[],
+    traced: boolean,
+    depth: number,
+  ): Location {
+    const [key, ...rest] = path;
+    const args = call.arguments;
+    if (key === "type") {
+      return {
+        kind: "locked",
+        node: call,
+        reason: "The kind of effect is the function it is made with.",
+      };
+    }
+    const param = helper.params.indexOf(key);
+    const index = param >= 0 ? param : helper.options;
+    if (param < 0 && !helper.fields.includes(key)) {
+      return { kind: "locked", node: call, reason: `The function takes no ${key}.` };
+    }
+    if (args.slice(0, index + 1).some((a) => a.type === "SpreadElement")) {
+      return { kind: "locked", node: call, reason: "Its arguments are spread." };
+    }
+    const arg = args[index];
+    if (!arg) {
+      return {
+        kind: "missing-arg",
+        call,
+        fill: helper.defaults.slice(args.length, index) as CodeValue[],
+        path: param >= 0 ? rest : [...path],
+        traced,
+      };
+    }
+    return this.descend(arg, param >= 0 ? rest : path, traced, depth + 1);
   }
 
   /** The node a name or a member chain (`user.stats.level`) stands for. */
@@ -361,7 +541,20 @@ export class SourceModel {
           if (statement.type === "ImportDeclaration") {
             for (const spec of statement.specifiers) {
               if (spec.local.name === id.name) {
-                return { kind: "locked", node: id, reason: `${id.name} is imported.` };
+                const name =
+                  spec.type === "ImportSpecifier"
+                    ? spec.imported.type === "Identifier"
+                      ? spec.imported.name
+                      : spec.imported.value
+                    : spec.type === "ImportDefaultSpecifier"
+                      ? "default"
+                      : "*";
+                return {
+                  kind: "locked",
+                  node: id,
+                  reason: `${id.name} is imported.`,
+                  imported: { module: statement.source.value, name },
+                };
               }
             }
           }
@@ -412,6 +605,9 @@ export class SourceModel {
       case "missing":
         edits = [this.insertProperty(loc.object, loc.path[0], nest(loc.path.slice(1), value))];
         break;
+      case "missing-arg":
+        edits = [this.insertArguments(loc.call, [...loc.fill, nest(loc.path, value)])];
+        break;
       case "node": {
         const node = loc.node;
         if (node.type === "JSXAttribute") {
@@ -425,7 +621,7 @@ export class SourceModel {
           ];
           break;
         }
-        if (!evalLiteral(node).ok && !isConstructedValue(node)) {
+        if (!this.evaluate(node).ok && !isConstructedValue(node)) {
           return {
             ok: false,
             reason: loc.traced
@@ -451,7 +647,8 @@ export class SourceModel {
   removeProp(start: number, path: readonly string[]): EditResult {
     if (!this.ok) return { ok: false, reason: "Fix the errors in the code first." };
     const loc = this.locate(start, path);
-    if (loc.kind === "no-attribute" || loc.kind === "missing") return { ok: true, edits: [] };
+    if (loc.kind === "no-attribute" || loc.kind === "missing" || loc.kind === "missing-arg")
+      return { ok: true, edits: [] };
     if (loc.kind === "locked") {
       return {
         ok: false,
@@ -481,6 +678,26 @@ export class SourceModel {
     if (!prop || prop.type !== "ObjectProperty" || !object || object.type !== "ObjectExpression") {
       return { ok: false, reason: "Cannot remove this value from the code." };
     }
+    const owner = this.parsed!.parents.get(object);
+    if (
+      object.properties.length === 1 &&
+      owner?.type === "CallExpression" &&
+      this.helperOf(owner)
+    ) {
+      // `glow("#fff", 12, { spread: 4 })` → `glow("#fff", 12)`: no empty options left behind.
+      const args = owner.arguments;
+      const index = args.indexOf(object as never);
+      if (index === args.length - 1) {
+        return {
+          ok: true,
+          edits: [
+            index === 0
+              ? { start: object.start as number, end: object.end as number, text: "" }
+              : { start: args[index - 1].end as number, end: object.end as number, text: "" },
+          ],
+        };
+      }
+    }
     return { ok: true, edits: [this.removeProperty(object, prop)] };
   }
 
@@ -491,17 +708,73 @@ export class SourceModel {
   }
 
   private removeProperty(object: t.ObjectExpression, prop: t.ObjectProperty): TextEdit {
-    const props = object.properties;
-    const index = props.indexOf(prop);
-    if (props.length === 1) {
-      return { start: object.start as number, end: object.end as number, text: "{}" };
+    return this.removeFromList(object, object.properties, object.properties.indexOf(prop), "{}");
+  }
+
+  /** Removes the item at `index` of a comma-separated list, with its comma. */
+  private removeFromList(
+    container: t.Node,
+    items: readonly t.Node[],
+    index: number,
+    empty: string,
+  ): TextEdit {
+    const item = items[index];
+    if (items.length === 1) {
+      return { start: container.start as number, end: container.end as number, text: empty };
     }
-    if (index < props.length - 1) {
-      // `a: 1, b: 2` → remove `a: 1, ` up to the next property.
-      return { start: prop.start as number, end: props[index + 1].start as number, text: "" };
+    if (index < items.length - 1) {
+      // `a: 1, b: 2` → remove `a: 1, ` up to the next item.
+      return { start: item.start as number, end: items[index + 1].start as number, text: "" };
     }
-    // The last one: remove from the end of the previous property, comma included.
-    return { start: props[index - 1].end as number, end: prop.end as number, text: "" };
+    // The last one: remove from the end of the one before, comma included.
+    return { start: items[index - 1].end as number, end: item.end as number, text: "" };
+  }
+
+  /** Adds an item at the end of a comma-separated list, in the style of the list. */
+  private appendToList(
+    container: t.Node,
+    items: readonly t.Node[],
+    text: string,
+    open: string,
+    close: string,
+  ): TextEdit {
+    if (items.length === 0) {
+      return {
+        start: container.start as number,
+        end: container.end as number,
+        text: open === "{" ? `{ ${text} }` : `${open}${text}${close}`,
+      };
+    }
+    const last = items[items.length - 1];
+    const lastEnd = last.end as number;
+    // A comma after the last item, possibly with blanks before it.
+    let after = lastEnd;
+    while (after < (container.end as number) && /[ \t]/.test(this.source[after])) after++;
+    const trailingComma = this.source[after] === ",";
+    const multiline =
+      !sameLine(this.source, container.start as number, last.start as number) &&
+      startsLine(this.source, last.start as number);
+    if (multiline) {
+      const indent = lineIndent(this.source, last.start as number);
+      return trailingComma
+        ? { start: after + 1, end: after + 1, text: `\n${indent}${text},` }
+        : { start: lastEnd, end: lastEnd, text: `,\n${indent}${text}` };
+    }
+    return trailingComma
+      ? { start: after + 1, end: after + 1, text: ` ${text},` }
+      : { start: lastEnd, end: lastEnd, text: `, ${text}` };
+  }
+
+  /** Adds arguments at the end of a call. */
+  private insertArguments(call: t.CallExpression, values: CodeValue[]): TextEdit {
+    const text = values.map(printValue).join(", ");
+    const args = call.arguments;
+    if (args.length > 0) {
+      const at = args[args.length - 1].end as number;
+      return { start: at, end: at, text: `, ${text}` };
+    }
+    const at = this.source.lastIndexOf(")", (call.end as number) - 1);
+    return { start: at, end: at, text };
   }
 
   private insertAttribute(el: t.JSXElement, name: string, value: CodeValue): TextEdit {
@@ -525,28 +798,155 @@ export class SourceModel {
 
   private insertProperty(object: t.ObjectExpression, key: string, value: CodeValue): TextEdit {
     const text = `${printKey(key)}: ${printValue(value)}`;
-    const props = object.properties;
-    if (props.length === 0) {
-      return { start: object.start as number, end: object.end as number, text: `{ ${text} }` };
+    return this.appendToList(object, object.properties, text, "{", "}");
+  }
+
+  // -------------------------------------------------------------------------
+  // Lists
+  // -------------------------------------------------------------------------
+
+  /** The items of a list prop, such as `effects` or `["color", "stops"]`, as the code writes them. */
+  items(start: number, path: readonly string[]): ItemsState {
+    const loc = this.locate(start, path);
+    switch (loc.kind) {
+      case "no-attribute":
+        return loc.spread
+          ? {
+              kind: "expression",
+              code: "{...spread}",
+              reason: "May come from a spread of props.",
+              start,
+              end: start,
+            }
+          : { kind: "absent" };
+      case "missing":
+      case "missing-arg":
+        return { kind: "absent" };
+      case "locked":
+        return {
+          kind: "expression",
+          code: this.text(loc.node),
+          reason: loc.reason,
+          start: loc.node.start as number,
+          end: loc.node.end as number,
+        };
+      case "node": {
+        const n = unwrap(loc.node);
+        if (n.type === "ArrayExpression") {
+          const items: ItemState[] = [];
+          n.elements.forEach((el, i) => {
+            if (!el) return;
+            const node = el.type === "SpreadElement" ? el.argument : el;
+            items.push({
+              path: [...path, `#${i}`],
+              start: el.start as number,
+              end: el.end as number,
+              spread: el.type === "SpreadElement",
+              helper: this.helperOf(node)?.name ?? null,
+              state: this.nodeState(unwrap(node), loc.traced),
+            });
+          });
+          return { kind: "items", items, single: false, traced: loc.traced };
+        }
+        const state = this.nodeState(n, loc.traced);
+        if (state.kind === "expression") return state;
+        return {
+          kind: "items",
+          items: [
+            {
+              path: [...path],
+              start: n.start as number,
+              end: n.end as number,
+              spread: false,
+              helper: this.helperOf(n)?.name ?? null,
+              state,
+            },
+          ],
+          single: true,
+          traced: loc.traced,
+        };
+      }
     }
-    const last = props[props.length - 1];
-    const lastEnd = last.end as number;
-    // A comma after the last property, possibly with blanks before it.
-    let after = lastEnd;
-    while (after < object.end! && /[ \t]/.test(this.source[after])) after++;
-    const trailingComma = this.source[after] === ",";
-    const multiline =
-      !sameLine(this.source, object.start as number, last.start as number) &&
-      startsLine(this.source, last.start as number);
-    if (multiline) {
-      const indent = lineIndent(this.source, last.start as number);
-      return trailingComma
-        ? { start: after + 1, end: after + 1, text: `\n${indent}${text},` }
-        : { start: lastEnd, end: lastEnd, text: `,\n${indent}${text}` };
+  }
+
+  /**
+   * Adds an item at the end of a list prop. `spread` writes it as `...value`, for a value that is
+   * itself a list (a preset such as `acrylic()`). A prop that holds one value becomes a list.
+   */
+  insertItem(start: number, path: readonly string[], value: CodeValue, spread = false): EditResult {
+    if (!this.ok) return { ok: false, reason: "Fix the errors in the code first." };
+    const loc = this.locate(start, path);
+    if (loc.kind === "no-attribute" || loc.kind === "missing" || loc.kind === "missing-arg") {
+      return this.setProp(start, path, spread ? value : [value]);
     }
-    return trailingComma
-      ? { start: after + 1, end: after + 1, text: ` ${text},` }
-      : { start: lastEnd, end: lastEnd, text: `, ${text}` };
+    if (loc.kind === "locked") {
+      return {
+        ok: false,
+        reason: loc.reason,
+        start: loc.node.start as number,
+        end: loc.node.end as number,
+      };
+    }
+    if (loc.traced) {
+      return {
+        ok: false,
+        reason: "Defined in a constant that other code may use: add it in the code.",
+        start: loc.node.start as number,
+        end: loc.node.end as number,
+      };
+    }
+    const n = unwrap(loc.node);
+    const text = `${spread ? "..." : ""}${printValue(value)}`;
+    const imports = this.importEdits(importsOf(value));
+    if (n.type === "ArrayExpression") {
+      const items = n.elements.filter((e): e is NonNullable<typeof e> => e !== null);
+      return { ok: true, edits: [this.appendToList(n, items, text, "[", "]"), ...imports] };
+    }
+    if (!this.evaluate(n).ok) {
+      return {
+        ok: false,
+        reason: "Computed by an expression: add it in the code.",
+        start: n.start as number,
+        end: n.end as number,
+      };
+    }
+    // One value becomes a list: `acrylic()` → `[...acrylic(), glow(…)]`.
+    const list = this.helperOf(n)?.helper.preset ? `...${this.text(n)}` : this.text(n);
+    const whole = `[${list}, ${text}]`;
+    const direct = loc.attr && loc.attr.value === loc.node;
+    return {
+      ok: true,
+      edits: [
+        {
+          start: (direct ? loc.attr!.value!.start : n.start) as number,
+          end: (direct ? loc.attr!.value!.end : n.end) as number,
+          text: direct ? `{${whole}}` : whole,
+        },
+        ...imports,
+      ],
+    };
+  }
+
+  /** Removes the item at `index` of the code's list (see {@link items}); the last one takes the prop. */
+  removeItem(start: number, path: readonly string[], index: number): EditResult {
+    if (!this.ok) return { ok: false, reason: "Fix the errors in the code first." };
+    const loc = this.locate(start, path);
+    if (loc.kind !== "node") return this.removeProp(start, path);
+    if (loc.traced) {
+      return {
+        ok: false,
+        reason: "Defined in a constant that other code may use: remove it in the code.",
+        start: loc.node.start as number,
+        end: loc.node.end as number,
+      };
+    }
+    const n = unwrap(loc.node);
+    if (n.type !== "ArrayExpression") return this.removeProp(start, path);
+    const items = n.elements.filter((e): e is NonNullable<typeof e> => e !== null);
+    const at = items.indexOf(n.elements[index] as NonNullable<(typeof n.elements)[number]>);
+    if (at < 0) return { ok: false, reason: "No such item in the list." };
+    if (items.length === 1) return this.removeProp(start, path);
+    return { ok: true, edits: [this.removeFromList(n, items, at, "[]")] };
   }
 
   /** Edits that add the names to the imports, where they are missing. */
@@ -803,9 +1203,13 @@ export function applyChanges(
     for (const edits of history) element = mapOffset(element, edits);
     const model = new SourceModel(current);
     const result =
-      change.value === REMOVE
-        ? model.removeProp(element, change.path)
-        : model.setProp(element, change.path, change.value);
+      change.op === "remove-item"
+        ? model.removeItem(element, change.path, change.index ?? 0)
+        : change.value === REMOVE
+          ? model.removeProp(element, change.path)
+          : change.op === "insert"
+            ? model.insertItem(element, change.path, change.value, change.spread)
+            : model.setProp(element, change.path, change.value);
     if (result.ok === false) return result;
     current = applyEdits(current, result.edits);
     history.push(result.edits);

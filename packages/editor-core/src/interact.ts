@@ -28,10 +28,52 @@ export interface Slot {
   end: number;
 }
 
-/** How dragging a layer moves it. */
+/** A coordinate written in the code, in pixels, that moves with the layer. */
+export interface PointRef {
+  path: string[];
+  value: number;
+  axis: "x" | "y";
+}
+
+const CURVES: ReadonlySet<string> = new Set([
+  lc.LayerType.Line,
+  lc.LayerType.BezierCurve,
+  lc.LayerType.QuadraticCurve,
+]);
+
+/** The end and control points of a line or curve, which move with its start. */
+function curvePoints(layer: Layer, model: SourceModel, element: number): PointRef[] | string {
+  if (!CURVES.has(layer.type)) return [];
+  const out: PointRef[] = [];
+  for (const [key, axis] of [
+    ["endX", "x"],
+    ["endY", "y"],
+  ] as const) {
+    const value = numberAt(model, element, ["position", key], null);
+    if (typeof value === "string") return value;
+    out.push({ path: ["position", key], value, axis });
+  }
+  const items = model.items(element, ["controlPoints"]);
+  if (items.kind === "expression") return `controlPoints is computed in the code (${items.code}).`;
+  if (items.kind === "items") {
+    if (items.single) return "controlPoints is not a list.";
+    for (const item of items.items) {
+      for (const axis of ["x", "y"] as const) {
+        const value = numberAt(model, element, [...item.path, axis], null);
+        if (typeof value === "string") return value;
+        out.push({ path: [...item.path, axis], value, axis });
+      }
+    }
+  }
+  return out;
+}
+
 export type MoveMode =
-  /** Placed by hand with `position`: dragging changes `position.x/y`. */
-  | { kind: "position"; element: number; x: number; y: number }
+  /**
+   * Placed by hand with `position`: dragging changes `position.x/y`, and the other points of a
+   * line or curve (`also`) with it.
+   */
+  | { kind: "position"; element: number; x: number; y: number; also: PointRef[] }
   /** `layout.position: "absolute"`: dragging changes `layout.left/top`. */
   | { kind: "absolute"; element: number; left: number; top: number }
   /** In the flex flow: dragging changes its place among its siblings. */
@@ -79,7 +121,9 @@ export function moveMode(layer: Layer, run: RunResult, model: SourceModel): Move
     const y = numberAt(model, element, ["position", "y"], 0);
     if (typeof x === "string") return { kind: "locked", reason: x };
     if (typeof y === "string") return { kind: "locked", reason: y };
-    return { kind: "position", element, x, y };
+    const also = curvePoints(layer, model, element);
+    if (typeof also === "string") return { kind: "locked", reason: also };
+    return { kind: "position", element, x, y, also };
   }
   if (layout.position === "absolute") {
     if (layout.right !== undefined && layout.left === undefined) {
@@ -124,6 +168,11 @@ export function planMove(mode: MoveMode, dx: number, dy: number): PropChange[] {
       return [
         { element: mode.element, path: ["position", "x"], value: Math.round(mode.x + dx) },
         { element: mode.element, path: ["position", "y"], value: Math.round(mode.y + dy) },
+        ...mode.also.map((point) => ({
+          element: mode.element,
+          path: point.path,
+          value: Math.round(point.value + (point.axis === "x" ? dx : dy)),
+        })),
       ];
     case "absolute":
       return [
@@ -205,6 +254,43 @@ export interface ResizeTarget {
   reason?: string;
 }
 
+function sizePathOf(
+  layer: Layer,
+  element: number,
+  model: SourceModel,
+  flow: boolean,
+  key: "width" | "height",
+): string[] {
+  const layoutState = model.describe(element, ["layout", key]);
+  const sizeState = model.describe(element, ["size", key]);
+  const isContainer = layer instanceof lc.Group;
+  // The layout engine reads `layout.width`, then `size.width`: write where it reads from.
+  const useLayout =
+    flow && (layoutState.kind !== "absent" || sizeState.kind === "absent" || isContainer);
+  return useLayout ? ["layout", key] : ["size", key];
+}
+
+/**
+ * The prop that sets the width or height of a layer: `layout.width` or `size.width`, as the
+ * layout engine reads them. `null` for text, lines, paths and the layers the scene holds directly.
+ */
+export function sizePath(
+  layer: Layer,
+  run: RunResult,
+  model: SourceModel,
+  key: "width" | "height",
+): string[] | null {
+  const source = run.sourceOf(layer);
+  if (!source || !parentOf(layer)) return null;
+  if (
+    layer.type === lc.LayerType.Text ||
+    CURVES.has(layer.type) ||
+    layer.type === lc.LayerType.Path
+  )
+    return null;
+  return sizePathOf(layer, source.element, model, inFlow(layer), key);
+}
+
 /** Where resizing a layer writes its width and height. */
 export function resizeTarget(
   layer: Layer,
@@ -215,20 +301,16 @@ export function resizeTarget(
   if (!source) return { reason: "This layer is not written in the code." };
   if (layer.type === lc.LayerType.Text)
     return { reason: "Text is sized by its font: change the font size." };
+  if (CURVES.has(layer.type)) return { reason: "A line is shaped by its points." };
+  if (layer.type === lc.LayerType.Path) return { reason: "A path is shaped by its commands." };
   const element = source.element;
   const move = moveMode(layer, run, model);
   const flow = inFlow(layer);
   const box = layer.bounds();
 
   const dimension = (key: "width" | "height"): { path: string[]; value: number } | string => {
-    const layoutState = model.describe(element, ["layout", key]);
-    const sizeState = model.describe(element, ["size", key]);
-    const isContainer = layer instanceof lc.Group;
-    // The layout engine reads `layout.width`, then `size.width`: write where it reads from.
-    const useLayout =
-      flow && (layoutState.kind !== "absent" || sizeState.kind === "absent" || isContainer);
-    const path = useLayout ? ["layout", key] : ["size", key];
-    const state = useLayout ? layoutState : sizeState;
+    const path = sizePathOf(layer, element, model, flow, key);
+    const state = model.describe(element, path);
     if (state.kind === "expression")
       return `${path.join(".")} is computed in the code (${state.code}).`;
     if (state.kind === "literal" && typeof state.value !== "number") {

@@ -15,6 +15,11 @@ the project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html
 - **JSON keeps layers inside layers** (`@nmmty/lazycanvas`): `toJSON()` of a layer that holds other layers (a card
   `Morph` with its content, as `<Morph>` children in JSX) writes them under `layers`, as a `Group` does, and
   `JSONReader` puts them back. Before, they were lost on export.
+- **Lengths with a fraction or a sign** (`@nmmty/lazycanvas`): `"12.5%"`, `"7.5px"`, `"-10%"` and `"-4px"` are read
+  as written. Before, only whole positive numbers were understood and anything else measured `0`.
+- **`new Gradient({ props })` without `fillType`** (`@nmmty/lazycanvas`): the `props` of `Gradient`, `Pattern` and
+  `Link` are all optional in their types, as they already were when the code ran: what is left out gets its default.
+  Before, TypeScript asked for `fillType` and every other field.
 
 ## [1.3.0]
 

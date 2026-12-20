@@ -11,7 +11,7 @@ import {
   applyEdits,
   applyJSONEdit,
   childrenOf,
-  diffEdit,
+  diffEdits,
   mapOffset,
   moveMode,
   parentOf,
@@ -41,7 +41,7 @@ const NEW_LAYERS: Record<string, { jsx: string; imports: ImportSpec[] }> = {
     imports: [{ name: "Morph", from: "@nmmty/adapter-react" }],
   },
   Text: {
-    jsx: `<Text text="Text" color="#ffffff" font={{ family: "sans-serif", size: 32, weight: 600 }} />`,
+    jsx: `<Text text="Text" color="#ffffff" align="left" font={{ family: "sans-serif", size: 32, weight: 600 }} />`,
     imports: [{ name: "Text", from: "@nmmty/adapter-react" }],
   },
   Image: {
@@ -51,6 +51,38 @@ const NEW_LAYERS: Record<string, { jsx: string; imports: ImportSpec[] }> = {
   Group: {
     jsx: `<Group layout={{ width: 200, height: 100, flexDirection: "row", gap: 8 }} />`,
     imports: [{ name: "Group", from: "@nmmty/adapter-react" }],
+  },
+};
+
+/** Layers of the "+ Shape" menu: placed by hand, so they land where they are drawn. */
+const NEW_SHAPES: Record<string, { jsx: string; imports: ImportSpec[] }> = {
+  Polygon: {
+    jsx: `<Polygon color="#a78bfa" size={{ width: 120, height: 120, radius: 60, count: 6 }} />`,
+    imports: [{ name: "Polygon", from: "@nmmty/adapter-react" }],
+  },
+  Line: {
+    jsx: `<Line color="#f472b6" filled={false} position={{ x: 40, y: 40, endX: 240, endY: 120 }} stroke={{ width: 4, cap: "round" }} />`,
+    imports: [{ name: "Line", from: "@nmmty/adapter-react" }],
+  },
+  Bezier: {
+    jsx: `<Bezier
+  color="#facc15"
+  position={{ x: 40, y: 160, endX: 280, endY: 160 }}
+  controlPoints={[
+    { x: 100, y: 80 },
+    { x: 220, y: 240 },
+  ]}
+  stroke={{ width: 4 }}
+/>`,
+    imports: [{ name: "Bezier", from: "@nmmty/adapter-react" }],
+  },
+  Quadratic: {
+    jsx: `<Quadratic color="#fb923c" filled={false} position={{ x: 40, y: 200, endX: 280, endY: 200 }} controlPoints={[{ x: 160, y: 80 }]} stroke={{ width: 4 }} />`,
+    imports: [{ name: "Quadratic", from: "@nmmty/adapter-react" }],
+  },
+  Path: {
+    jsx: `<Path2D color="#34d399" path2D="M 40 140 L 90 40 L 140 140 Z" />`,
+    imports: [{ name: "Path2D", from: "@nmmty/adapter-react" }],
   },
 };
 
@@ -73,6 +105,35 @@ function useTheme(): "dark" | "light" {
     return () => mo.disconnect();
   }, []);
   return theme;
+}
+
+/**
+ * The editor fills the window: the page itself does not scroll while it is open, so focusing the
+ * code or a field never moves the whole page.
+ */
+function usePageScrollLock() {
+  useEffect(() => {
+    const root = document.documentElement;
+    const previous = root.style.overflow;
+    root.style.overflow = "hidden";
+    // A focused field is still scrolled into view by the browser, through the root element even
+    // when the window does not report it: put the page back.
+    const back = () => {
+      for (const el of [root, document.body]) {
+        if (el.scrollTop !== 0 || el.scrollLeft !== 0) {
+          el.scrollTop = 0;
+          el.scrollLeft = 0;
+        }
+      }
+      if (window.scrollY !== 0 || window.scrollX !== 0) window.scrollTo(0, 0);
+    };
+    back();
+    document.addEventListener("scroll", back, true);
+    return () => {
+      document.removeEventListener("scroll", back, true);
+      root.style.overflow = previous;
+    };
+  }, []);
 }
 
 /** Where the element written by an insertion edit starts in the new code. */
@@ -98,6 +159,7 @@ export function Playground({ templates }: { templates: Template[] }) {
   const [canvasEl, setCanvasEl] = useState<HTMLCanvasElement | null>(null);
   const editorRef = useRef<{ editor: CodeEditor; monaco: Monaco } | null>(null);
   const theme = useTheme();
+  usePageScrollLock();
 
   // --- Running the code --------------------------------------------------------------------
   const shown = draft ?? source;
@@ -142,8 +204,7 @@ export function Playground({ templates }: { templates: Template[] }) {
     if (prev === source) return;
     setSelection((sel) => {
       if (!sel) return sel;
-      const edit = diffEdit(prev, source);
-      const element = edit ? mapOffset(sel.element, [edit]) : sel.element;
+      const element = mapOffset(sel.element, diffEdits(prev, source));
       return model.element(element) ? { ...sel, element } : null;
     });
   }, [source, model]);
@@ -160,8 +221,7 @@ export function Playground({ templates }: { templates: Template[] }) {
     if (!selection || !drawn || !drawnInfo) return null;
     let element = selection.element;
     if (drawnInfo.source !== source) {
-      const edit = diffEdit(source, drawnInfo.source);
-      if (edit) element = mapOffset(element, [edit]);
+      element = mapOffset(element, diffEdits(source, drawnInfo.source));
     }
     const list = drawn.run.layersOf(element);
     return (list[selection.instance] ?? list[0] ?? null) as Layer | null;
@@ -186,20 +246,27 @@ export function Playground({ templates }: { templates: Template[] }) {
       setSource(next);
       return;
     }
-    const edit = diffEdit(model.getValue(), next);
-    if (!edit) {
+    const edits = diffEdits(model.getValue(), next);
+    if (edits.length === 0) {
       if (selectAfter !== undefined) {
         pendingSelection.current = undefined;
         setSelection(selectAfter);
       }
       return;
     }
-    const a = model.getPositionAt(edit.start);
-    const b = model.getPositionAt(edit.end);
     ed.editor.pushUndoStop();
-    ed.editor.executeEdits("playground", [
-      { range: new ed.monaco.Range(a.lineNumber, a.column, b.lineNumber, b.column), text: edit.text, forceMoveMarkers: true },
-    ]);
+    ed.editor.executeEdits(
+      "playground",
+      edits.map((edit) => {
+        const a = model.getPositionAt(edit.start);
+        const b = model.getPositionAt(edit.end);
+        return {
+          range: new ed.monaco.Range(a.lineNumber, a.column, b.lineNumber, b.column),
+          text: edit.text,
+          forceMoveMarkers: true,
+        };
+      }),
+    );
     ed.editor.pushUndoStop();
   }, []);
 
@@ -263,9 +330,8 @@ export function Playground({ templates }: { templates: Template[] }) {
   );
 
   /** Inserts a new layer into the selected container, next to the selected layer, or at the top level. */
-  const insertLayer = (kind: keyof typeof NEW_LAYERS) => {
+  const insertLayer = ({ jsx, imports }: { jsx: string; imports: ImportSpec[] }) => {
     if (!editable || !drawn) return setHint("Fix the errors in the code first.");
-    const { jsx, imports } = NEW_LAYERS[kind];
     let parentEl: number | null = null;
     const layer = selectedLayer;
     const sourceOf = (l: Layer | null) => (l ? drawn.run.sourceOf(l)?.element ?? null : null);
@@ -436,11 +502,24 @@ export function Playground({ templates }: { templates: Template[] }) {
               )}
             </div>
             <span className={styles.divider} />
-            {(Object.keys(NEW_LAYERS) as Array<keyof typeof NEW_LAYERS>).map((k) => (
-              <button key={k} type="button" className={styles.button} onClick={() => insertLayer(k)} title={`Add a ${k.toLowerCase()}`}>
+            {Object.entries(NEW_LAYERS).map(([k, spec]) => (
+              <button key={k} type="button" className={styles.button} onClick={() => insertLayer(spec)} title={`Add a ${k.toLowerCase()}`}>
                 + {k}
               </button>
             ))}
+            <select
+              className={styles.button}
+              value=""
+              aria-label="Add a shape"
+              onChange={(e) => e.target.value && insertLayer(NEW_SHAPES[e.target.value])}
+            >
+              <option value="">+ Shape…</option>
+              {Object.keys(NEW_SHAPES).map((k) => (
+                <option key={k} value={k}>
+                  {k}
+                </option>
+              ))}
+            </select>
           </div>
           <div className={styles.toolGroup}>
             {sceneSize && (
