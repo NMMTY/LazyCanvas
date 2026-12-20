@@ -80,7 +80,15 @@ const innerShadow: EffectDefinition<InnerShadowEffect> = {
     around.ctx.globalCompositeOperation = "destination-out";
     around.ctx.drawImage(env.mask, 0, 0);
     const r = ratioOf(env);
-    drawShadowOnly(env, env.ctx, around.surface, color, num(blur) * r, num(offsetX) * r, num(offsetY) * r);
+    drawShadowOnly(
+      env,
+      env.ctx,
+      around.surface,
+      color,
+      num(blur) * r,
+      num(offsetX) * r,
+      num(offsetY) * r,
+    );
   },
 };
 

@@ -199,19 +199,17 @@ export class JSONReader {
             return new Gradient({ props: layer.props.color as IGradient });
           case "pattern": {
             const src = (layer.props.color as IPattern).src;
-            return new Pattern()
-              .setType((layer.props.color as IPattern).type)
-              .setSrc(
-                typeof src === "string"
-                  ? src
-                  : isPatternScene(src)
-                    ? {
-                        width: src.width,
-                        height: src.height,
-                        layers: JSONReader.layersParse(src.layers as Array<JSONLayer | IGroup>),
-                      }
-                    : JSONReader.read(src as unknown as IOLazyCanvas),
-              );
+            return new Pattern().setType((layer.props.color as IPattern).type).setSrc(
+              typeof src === "string"
+                ? src
+                : isPatternScene(src)
+                  ? {
+                      width: src.width,
+                      height: src.height,
+                      layers: JSONReader.layersParse(src.layers as Array<JSONLayer | IGroup>),
+                    }
+                  : JSONReader.read(src as unknown as IOLazyCanvas),
+            );
           }
           default:
             return layer.props.color;

@@ -1,7 +1,7 @@
 import {
   type AnyPatternType,
   FillType,
-  ICanvas,
+  type ICanvas,
   type ICanvasAdapter,
   type ICanvasRenderingContext2D,
   PatternType,
@@ -83,7 +83,11 @@ const tiles = new WeakMap<
 >();
 
 /** Draws a pattern scene with `adapter` at `ratio` device pixels per pixel, and returns its canvas. */
-async function drawTile(scene: PatternScene, adapter: ICanvasAdapter, ratio: number): Promise<ICanvas> {
+async function drawTile(
+  scene: PatternScene,
+  adapter: ICanvasAdapter,
+  ratio: number,
+): Promise<ICanvas> {
   if (!(scene.width > 0) || !(scene.height > 0)) {
     throw new LazyError("A pattern scene needs a positive width and height");
   }
@@ -178,11 +182,17 @@ export class Pattern implements IPattern {
     const adapter = opts && "loadImage" in opts ? opts : (opts?.adapter ?? opts?.manager?.adapter);
 
     if (isPatternScene(this.src)) {
-      if (!adapter) throw new LazyError("A pattern scene is drawn with the adapter of its canvas: none was given");
+      if (!adapter)
+        throw new LazyError(
+          "A pattern scene is drawn with the adapter of its canvas: none was given",
+        );
       // As sharp as the canvas it fills: drawn at its pixel ratio and scaled back, where a pattern
       // can be scaled.
       const ratio = contextRatio(ctx);
-      let pattern = ctx.createPattern((await drawTile(this.src, adapter, ratio)) as any, this.type) as {
+      let pattern = ctx.createPattern(
+        (await drawTile(this.src, adapter, ratio)) as any,
+        this.type,
+      ) as {
         setTransform?: (m: object) => void;
       } | null;
       if (ratio !== 1) {

@@ -1,13 +1,6 @@
 import { type AnyExport, Export, type JSONLayer } from "../types";
 import type { ICanvas, ICanvasAdapter, ICanvasRenderingContext2D } from "../types";
-import {
-  LazyError,
-  LazyLog,
-  registerPath2D,
-  resize,
-  resizeLayers,
-  setPixelRatio,
-} from "../utils";
+import { LazyError, LazyLog, registerPath2D, resize, resizeLayers, setPixelRatio } from "../utils";
 import type { IGroup } from "./components";
 import {
   type BakeOptions,
