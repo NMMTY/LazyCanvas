@@ -108,6 +108,23 @@ export class JSONReader {
     layer: JSONLayer | IGroup | Group,
     misc?: IBaseLayerMisc,
   ): AnyLayer | Group {
+    const parsed = JSONReader.layerParseOwn(layer, misc);
+    // Layers inside a layer that is not a group (a `Morph` holding its content).
+    const inner = (layer as { layers?: unknown }).layers;
+    if (!(parsed instanceof Group) && Array.isArray(inner) && inner.length > 0) {
+      parsed.add(
+        ...inner.map((l: any) =>
+          JSONReader.layerParse(l, { id: l.id, zIndex: l.zIndex, visible: l.visible }),
+        ),
+      );
+    }
+    return parsed;
+  }
+
+  private static layerParseOwn(
+    layer: JSONLayer | IGroup | Group,
+    misc?: IBaseLayerMisc,
+  ): AnyLayer | Group {
     if (layer instanceof Group) {
       return new Group(layer.props, misc).add(
         ...(layer.layers.map((l: any) =>

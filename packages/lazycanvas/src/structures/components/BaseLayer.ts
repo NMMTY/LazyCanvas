@@ -740,13 +740,19 @@ export class BaseLayer<T extends IBaseLayerProps> implements IBaseLayer {
    * @returns {IBaseLayer} The JSON representation of the layer.
    */
   toJSON(): IBaseLayer {
-    return {
+    const json: IBaseLayer & { layers?: unknown[] } = {
       id: this.id,
       type: this.type,
       zIndex: this.zIndex,
       visible: this.visible,
       props: authoredProps(this),
     };
+    // Layers placed inside this one (a card `Morph` holding its content), under the same key a
+    // `Group` uses, so `JSONReader` can put them back.
+    if (this.children && this.children.length > 0) {
+      json.layers = this.children.map((child) => child.toJSON());
+    }
+    return json;
   }
 
   protected validateProps(data: T): T {

@@ -172,6 +172,19 @@ describe("JSON round-trip", () => {
     expect(restoredGroup.layers.map((l) => l.id)).toEqual(["m1"]);
   });
 
+  it("keeps the layers placed inside a layer that is not a group", async () => {
+    const canvas = new LazyCanvas(ClassicRenderPipeline, { adapter }).create(100, 100);
+    const card = new Morph({ color: "#222", size: { width: 80, height: 40 } }, { id: "card" });
+    card.add(new Morph({ color: "#fff", size: { width: 10, height: 10 } }, { id: "dot" }));
+    canvas.manager.layers.add(card);
+
+    const json = JSON.parse(await new Exporter(canvas).export("json"));
+    expect(json.layers[0].layers.map((l: { id: string }) => l.id)).toEqual(["dot"]);
+
+    const restored = JSONReader.read(json, { adapter }).manager.layers.get("card") as Morph;
+    expect(restored.getAll().map((l) => l.id)).toEqual(["dot"]);
+  });
+
   it("produces the same pixels after a round-trip", async () => {
     const build = () => {
       const c = new LazyCanvas(ClassicRenderPipeline, { adapter }).create(80, 80);

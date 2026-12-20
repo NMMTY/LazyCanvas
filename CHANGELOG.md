@@ -9,6 +9,13 @@ packages it applies to.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and
 the project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Fixed
+- **JSON keeps layers inside layers** (`@nmmty/lazycanvas`): `toJSON()` of a layer that holds other layers (a card
+  `Morph` with its content, as `<Morph>` children in JSX) writes them under `layers`, as a `Group` does, and
+  `JSONReader` puts them back. Before, they were lost on export.
+
 ## [1.3.0]
 
 `@nmmty/lazycanvas` 1.3.0, `@nmmty/adapter-node` 1.1.1, `@nmmty/adapter-browser` 1.3.0; `@nmmty/adapter-react` are unchanged.
