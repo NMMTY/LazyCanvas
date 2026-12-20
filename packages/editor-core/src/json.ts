@@ -54,7 +54,7 @@ export function applyJSONEdit(source: string, result: RunResult, text: string): 
 
   if (changes.length === 0) return { ok: true, source, changes: 0 };
   const applied = applyChanges(source, changes);
-  if (!applied.ok) return { ok: false, reason: applied.reason };
+  if (applied.ok === false) return { ok: false, reason: applied.reason };
   return { ok: true, source: applied.source, changes: changes.length };
 }
 

@@ -81,7 +81,7 @@ export class SourceModel {
   constructor(source: string) {
     this.source = source;
     const outcome = parseSource(source);
-    if (outcome.ok) {
+    if (outcome.ok === true) {
       this.parsed = outcome.parsed;
       this.analysis = analyze(outcome.parsed);
     } else {
@@ -607,7 +607,7 @@ export class SourceModel {
     const el = this.element(parent);
     if (!el) return { ok: false, reason: "No such parent element." };
     const edit = this.insertionEdit(el, before, jsx);
-    if (!edit.ok) return edit;
+    if (edit.ok === false) return edit;
     return { ok: true, edits: [...edit.edits, ...this.importEdits(imports)] };
   }
 
@@ -727,7 +727,7 @@ export class SourceModel {
     const jsx = dedent(this.source.slice(start, el.end as number), lineIndent(this.source, start));
     const removal = this.removalEdit(el);
     const insertion = this.insertionEdit(target, before, jsx);
-    if (!insertion.ok) return insertion;
+    if (insertion.ok === false) return insertion;
     const edits = [removal, ...insertion.edits];
     // The insertion may fall inside the removed range only when it is next to it.
     for (const edit of insertion.edits) {
@@ -806,7 +806,7 @@ export function applyChanges(
       change.value === REMOVE
         ? model.removeProp(element, change.path)
         : model.setProp(element, change.path, change.value);
-    if (!result.ok) return result;
+    if (result.ok === false) return result;
     current = applyEdits(current, result.edits);
     history.push(result.edits);
   }

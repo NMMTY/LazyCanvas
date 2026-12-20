@@ -27,6 +27,9 @@ image the way you would in Figma and copy the code into your own app. This packa
 | Undo | One history over the text of the code (Monaco's); a drag is one step. |
 | Formatting | Only what an edit touches changes, in the style of its neighbours. Whole-file formatting only on the Format button. |
 | Gradients, patterns, links | Written as `new Gradient({ props: { … } })` so they can be patched; simple builder chains are read, others are locked. |
+| Dragging | While dragging, the planned prop changes are applied to a draft of the code, which is run and drawn once per animation frame (running the profile card takes ~7 ms). Only the drop is committed, as one undo step. |
+| Layers the scene holds directly | The layout pass sizes and places every root layer to the whole canvas, whatever its own `position` and `size`. The editor follows the library: root layers cannot be moved or resized on the canvas. |
+| Line breaks | All code is kept with `\n` line breaks (templates, saved drafts, the editor model): offsets into the code would not match otherwise. |
 | Running the code | In the page, with a counter in every loop body (1 000 000 iterations per run). There are no share links, so only the user's own code or our templates run. |
 
 ## Editor features (stages 2–4)

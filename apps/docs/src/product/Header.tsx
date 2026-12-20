@@ -144,6 +144,9 @@ export function Header() {
             <NavIcon hide m={{hide: false}} onClick={toggleSidebar}/>
             <Logo className="dark-flex" icon={'/trademark/icon-dark.svg'} size="l" href="/"/>
             <Logo className="light-flex" icon={'/trademark/icon-light.svg'} size="l" href="/"/>
+            <Button href="/playground" size="s" variant={pathname === "/playground" ? "secondary" : "tertiary"} weight="default">
+              Playground
+            </Button>
           </Row>
           <Kbar hide="m" items={kbar} radius="full" background="neutral-alpha-weak">
             <Button data-border="rounded" size="s" variant="tertiary" weight="default">

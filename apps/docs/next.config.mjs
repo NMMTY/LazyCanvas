@@ -15,7 +15,7 @@ const nextConfig = {
     silenceDeprecations: ["legacy-js-api", "if-function"],
   },
   pageExtensions: ["ts", "tsx", "md", "mdx"],
-  transpilePackages: ["next-mdx-remote"],
+  transpilePackages: ["next-mdx-remote", "@nmmty/editor-core"],
   serverExternalPackages: ["@napi-rs/canvas"],
   experimental: {
     serverMinification: true,
