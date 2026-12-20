@@ -182,7 +182,38 @@ export function Playground({ templates }: { templates: Template[] }) {
     }
     lastGood.current = outcome.result;
   }
-  const run = outcome.ok === true ? outcome.result : lastGood.current;
+  const baseRun = outcome.ok === true ? outcome.result : lastGood.current;
+
+  // --- A pattern's scene, edited as a document of its own -------------------------------------
+  /** The element of the first layer of the pattern scene being edited, or `null` for the scene. */
+  const [focus, setFocus] = useState<number | null>(null);
+  const focusScene = useMemo(() => {
+    if (!baseRun || focus === null) return null;
+    return baseRun.patterns.find((p) => p.roots[0] && baseRun.sourceOf(p.roots[0])?.element === focus) ?? null;
+  }, [baseRun, focus]);
+  const run = useMemo(() => {
+    if (!baseRun || !focusScene) return baseRun;
+    const layers: Layer[] = [];
+    const visit = (layer: Layer) => {
+      layers.push(layer);
+      for (const child of childrenOf(layer)) visit(child as Layer);
+    };
+    for (const root of focusScene.roots) visit(root);
+    const tile: RunResult = {
+      ...baseRun,
+      width: focusScene.width,
+      height: focusScene.height,
+      roots: focusScene.roots,
+      layers,
+    };
+    const info = runInfo.current.get(baseRun);
+    if (info) runInfo.current.set(tile, info);
+    return tile;
+  }, [baseRun, focusScene]);
+  // The scene the pattern was in is gone from the code: back to the whole scene.
+  useEffect(() => {
+    if (focus !== null && baseRun && outcome.ok === true && !focusScene) setFocus(null);
+  }, [focus, baseRun, focusScene, outcome.ok]);
   const adapter = useMemo(() => new PlaygroundAdapter(), []);
   const [, setProxiedCount] = useState(0);
   useEffect(() => {
@@ -219,6 +250,11 @@ export function Playground({ templates }: { templates: Template[] }) {
       return;
     }
     if (prev === source) return;
+    setFocus((f) => {
+      if (f === null) return f;
+      const element = mapOffset(f, diffEdits(prev, source));
+      return model.element(element) ? element : null;
+    });
     setSelection((sel) => {
       if (!sel) return sel;
       const element = mapOffset(sel.element, diffEdits(prev, source));
@@ -390,7 +426,10 @@ export function Playground({ templates }: { templates: Template[] }) {
         ed?.trigger("playground", "redo", null);
         return;
       }
-      if (e.key === "Escape") return setSelection(null);
+      if (e.key === "Escape") {
+        if (!selectedLayer && focus !== null) return setFocus(null);
+        return setSelection(null);
+      }
       if (!selectedLayer || !drawn || !drawnInfo) return;
       if (e.key === "Delete" || e.key === "Backspace") {
         e.preventDefault();
@@ -474,6 +513,30 @@ export function Playground({ templates }: { templates: Template[] }) {
 
   const firstError = outcome.ok === true ? null : outcome.diagnostics.find((d) => d.severity === "error");
   const sceneSize = run ? { w: run.width, h: run.height } : null;
+  /** Where the size of what the canvas shows is written: the scene, or the pattern scene. */
+  const setSceneSize = (key: "width" | "height", value: number) => {
+    if (!baseRun) return;
+    if (focusScene) {
+      const owner = baseRun.sourceOf(focusScene.owner);
+      if (!owner) return setHint("The layer of this pattern is not written in the code.");
+      return setHint(applyPropChanges([{ element: owner.element, path: [...focusScene.path, "src", key], value }]));
+    }
+    setHint(applyPropChanges([{ element: baseRun.scene, path: [key], value }]));
+  };
+
+  /** Opens the scene of the pattern a layer is filled with, when it is one. */
+  const openPattern = (layer: Layer): boolean => {
+    const scene = baseRun?.patterns.find((p) => p.owner === layer);
+    if (!scene || !baseRun) return false;
+    const element = scene.roots[0] ? baseRun.sourceOf(scene.roots[0])?.element : undefined;
+    if (element === undefined) {
+      setHint("The layers of this pattern are not written in the code.");
+      return true;
+    }
+    setSelection(null);
+    setFocus(element);
+    return true;
+  };
 
   return (
     <>
@@ -549,13 +612,13 @@ export function Playground({ templates }: { templates: Template[] }) {
                 <SizeInput
                   value={sceneSize.w}
                   label="Width"
-                  onCommit={(v) => run && setHint(applyPropChanges([{ element: run.scene, path: ["width"], value: v }]))}
+                  onCommit={(v) => setSceneSize("width", v)}
                 />
                 ×
                 <SizeInput
                   value={sceneSize.h}
                   label="Height"
-                  onCommit={(v) => run && setHint(applyPropChanges([{ element: run.scene, path: ["height"], value: v }]))}
+                  onCommit={(v) => setSceneSize("height", v)}
                 />
               </span>
             )}
@@ -595,6 +658,17 @@ export function Playground({ templates }: { templates: Template[] }) {
             </div>
           )}
           {renderError && <div className={styles.banner}>Drawing failed: {renderError}</div>}
+          {focusScene && (
+            <div className={styles.breadcrumb}>
+              <button type="button" className={styles.button} onClick={() => setFocus(null)} title="Back to the scene (Esc)">
+                ← Scene
+              </button>
+              <span>
+                Pattern tile · {focusScene.width} × {focusScene.height}
+              </span>
+              <span className={styles.breadcrumbNote}>It repeats across the layer it fills.</span>
+            </div>
+          )}
           {run && (
             <CanvasView
               width={run.width}
@@ -613,6 +687,7 @@ export function Playground({ templates }: { templates: Template[] }) {
               }}
               onReorder={reorder}
               onHint={setHint}
+              onOpenPattern={openPattern}
             />
           )}
           {hint && <div className={styles.hintToast}>{hint}</div>}
@@ -626,6 +701,9 @@ export function Playground({ templates }: { templates: Template[] }) {
             model={drawnInfo?.model ?? model}
             onChanges={applyPropChanges}
             proxied={adapter.proxiedUrls}
+            onOpenPattern={(layer) => {
+              openPattern(layer);
+            }}
             onReveal={reveal}
             disabled={!editable}
           />

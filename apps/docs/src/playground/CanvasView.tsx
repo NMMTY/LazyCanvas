@@ -47,6 +47,8 @@ interface CanvasViewProps {
   /** Moves an element among its siblings. */
   onReorder(element: number, parent: number, before: number | null): void;
   onHint(text: string | null): void;
+  /** Opens the scene of the pattern a layer is filled with; `false` when it has none. */
+  onOpenPattern(layer: Layer): boolean;
 }
 
 const HANDLES: Handle[] = ["nw", "n", "ne", "e", "se", "s", "sw", "w"];
@@ -102,7 +104,9 @@ export function CanvasView(props: CanvasViewProps) {
     const vp = viewportRef.current;
     if (!vp) return;
     const pad = 48;
-    const z = Math.min(1, (vp.clientWidth - pad * 2) / width, (vp.clientHeight - pad * 2) / height);
+    // A small picture (a pattern tile) is shown larger than its size.
+    const most = width < 200 && height < 200 ? 8 : 1;
+    const z = Math.min(most, (vp.clientWidth - pad * 2) / width, (vp.clientHeight - pad * 2) / height);
     const zz = Math.max(0.05, z);
     setZoom(zz);
     setPan({ x: (vp.clientWidth - width * zz) / 2, y: (vp.clientHeight - height * zz) / 2 });
@@ -447,7 +451,9 @@ export function CanvasView(props: CanvasViewProps) {
         onPointerLeave={() => !dragRef.current && props.onHover(null)}
         onDoubleClick={(e) => {
           const layer = hit(toCanvas(e));
-          if (!layer || layer.type !== "text" || !drawn) return;
+          if (!layer || !drawn) return;
+          if (props.onOpenPattern(layer)) return;
+          if (layer.type !== "text") return;
           const source = drawn.run.sourceOf(layer);
           if (!source) return;
           if (!props.editable) return props.onHint("Fix the errors in the code to edit on the canvas.");

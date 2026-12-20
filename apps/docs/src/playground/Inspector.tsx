@@ -28,12 +28,23 @@ interface InspectorProps {
   disabled: boolean;
   /** Image URLs that only loaded through the site's proxy. */
   proxied: ReadonlySet<string>;
+  /** Opens the scene of the pattern the layer is filled with. */
+  onOpenPattern(layer: Layer): void;
 }
 
 const CURVES = new Set(["line", "bezierCurve", "quadraticCurve"]);
 
 /** The properties of the selected layer, each written to the code where it is defined. */
-export function Inspector({ layer, run, model, onChanges, onReveal, disabled, proxied }: InspectorProps) {
+export function Inspector({
+  layer,
+  run,
+  model,
+  onChanges,
+  onReveal,
+  disabled,
+  proxied,
+  onOpenPattern,
+}: InspectorProps) {
   const [error, setError] = useState<string | null>(null);
   // biome-ignore lint/correctness/useExhaustiveDependencies: a new selection clears the message.
   useEffect(() => setError(null), [layer]);
@@ -70,6 +81,7 @@ export function Inspector({ layer, run, model, onChanges, onReveal, disabled, pr
     canvas: { width: run.width, height: run.height },
     box: box ? { x: box.x, y: box.y, width: box.width, height: box.height } : null,
     ids: ids.filter((id) => id !== layer.id),
+    openPattern: () => onOpenPattern(layer),
   };
   const place = {
     flowItem: parentOf(layer) !== null && inFlow(layer),

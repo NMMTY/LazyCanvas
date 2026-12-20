@@ -21,14 +21,18 @@ export function installCanvasSurfaces(): void {
     value(this: HTMLCanvasElement) {
       const ctx = surfaceOf(this).getContext("2d") as unknown as {
         drawImage: (image: unknown, ...rest: unknown[]) => void;
+        createPattern: (image: unknown, repetition: string | null) => unknown;
         __unwrapsCanvases?: boolean;
       };
       if (!ctx.__unwrapsCanvases) {
-        // A scene copies its back buffer onto the visible canvas with drawImage(<canvas>),
-        // which napi-rs only understands when given its own surface.
+        // A scene copies its back buffer onto the visible canvas with drawImage(<canvas>), and a
+        // pattern of layers tiles a <canvas>: napi-rs only understands its own surfaces.
+        const unwrap = (image: unknown) =>
+          image instanceof HTMLCanvasElement ? surfaceOf(image) : image;
         const drawImage = ctx.drawImage.bind(ctx);
-        ctx.drawImage = (image, ...rest) =>
-          drawImage(image instanceof HTMLCanvasElement ? surfaceOf(image) : image, ...rest);
+        ctx.drawImage = (image, ...rest) => drawImage(unwrap(image), ...rest);
+        const createPattern = ctx.createPattern.bind(ctx);
+        ctx.createPattern = (image, repetition) => createPattern(unwrap(image), repetition);
         ctx.__unwrapsCanvases = true;
       }
       return ctx;

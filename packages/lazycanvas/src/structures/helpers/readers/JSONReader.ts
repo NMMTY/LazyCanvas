@@ -1,4 +1,4 @@
-import { Gradient, type IGradient, type IPattern, Pattern } from "../";
+import { Gradient, type IGradient, type IPattern, Pattern, isPatternScene } from "../";
 import { isSignal } from "../../../core";
 import { type AnyLayer, type ICanvasAdapter, type JSONLayer, LayerType } from "../../../types";
 import { LazyError, LazyLog } from "../../../utils";
@@ -197,14 +197,22 @@ export class JSONReader {
         switch (layer.props.color?.fillType) {
           case "gradient":
             return new Gradient({ props: layer.props.color as IGradient });
-          case "pattern":
+          case "pattern": {
+            const src = (layer.props.color as IPattern).src;
             return new Pattern()
               .setType((layer.props.color as IPattern).type)
               .setSrc(
-                typeof (layer.props.color as IPattern).src === "string"
-                  ? (layer.props.color as IPattern).src
-                  : JSONReader.read((layer.props.color as IPattern).src as unknown as IOLazyCanvas),
+                typeof src === "string"
+                  ? src
+                  : isPatternScene(src)
+                    ? {
+                        width: src.width,
+                        height: src.height,
+                        layers: JSONReader.layersParse(src.layers as Array<JSONLayer | IGroup>),
+                      }
+                    : JSONReader.read(src as unknown as IOLazyCanvas),
               );
+          }
           default:
             return layer.props.color;
         }

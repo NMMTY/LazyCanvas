@@ -621,7 +621,8 @@ export class SourceModel {
           ];
           break;
         }
-        if (!this.evaluate(node).ok && !isConstructedValue(node)) {
+        // A gradient, pattern or link may be replaced whole, whatever it is made of (a pattern of layers).
+        if (!this.evaluate(node).ok && !isConstructedValue(node) && !this.classOf(node)) {
           return {
             ok: false,
             reason: loc.traced

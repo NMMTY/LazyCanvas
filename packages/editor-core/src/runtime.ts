@@ -33,6 +33,22 @@ export interface RunResult {
   sourceOf(layer: Layer): LayerSource | undefined;
   /** The layers made by the element at `element`, in order. */
   layersOf(element: number): Layer[];
+  /**
+   * The scenes of patterns written in JSX (`new Pattern({ props: { src: { width, height, layers } } })`),
+   * each with the layer whose prop holds it. Their layers are in `layers` and `sourceOf` too.
+   */
+  patterns: PatternSceneRun[];
+}
+
+/** A pattern's scene, as the code made it. */
+export interface PatternSceneRun {
+  /** The layer the pattern fills or outlines. */
+  owner: Layer;
+  /** Where the pattern is in the props of `owner`: `["color"]`, `["stroke", "0", "color"]`… */
+  path: string[];
+  width: number;
+  height: number;
+  roots: Layer[];
 }
 
 export interface RunOptions {
@@ -227,15 +243,20 @@ export function runSource(source: string, options: RunOptions = {}): RunOutcome 
   const sources = new Map<Layer, LayerSource>();
   const byElement = new Map<number, Layer[]>();
   const layers: Layer[] = [];
+  const patterns: PatternSceneRun[] = [];
   let roots: Layer[];
   try {
-    roots = build(childrenOf(root), (layer, loc) => {
-      layers.push(layer);
-      if (loc === undefined) return;
-      const list = byElement.get(loc) ?? [];
-      list.push(layer);
-      byElement.set(loc, list);
-    });
+    roots = build(
+      childrenOf(root),
+      (layer, loc) => {
+        layers.push(layer);
+        if (loc === undefined) return;
+        const list = byElement.get(loc) ?? [];
+        list.push(layer);
+        byElement.set(loc, list);
+      },
+      patterns,
+    );
   } catch (error) {
     diagnostics.push(runtimeDiagnostic(error, model));
     return { ok: false, diagnostics };
@@ -253,6 +274,7 @@ export function runSource(source: string, options: RunOptions = {}): RunOutcome 
     else for (const child of (layer as { children?: Layer[] }).children ?? []) visit(child);
   };
   for (const r of roots) visit(r);
+  for (const p of patterns) for (const r of p.roots) visit(r);
 
   return {
     ok: true,
@@ -265,6 +287,7 @@ export function runSource(source: string, options: RunOptions = {}): RunOutcome 
       layers: ordered.length === layers.length ? ordered : layers,
       sourceOf: (layer) => sources.get(layer),
       layersOf: (element) => byElement.get(element) ?? [],
+      patterns,
     },
   };
 }
@@ -279,13 +302,58 @@ function childrenOf(element: Element): unknown[] {
  * fragments and arrays are flattened, `<group>` goes through the core JSX runtime, layer
  * components become `new Layer(props, {})`, and anything else is skipped.
  */
-function build(nodes: unknown[], seen: (layer: Layer, loc: number | undefined) => void): Layer[] {
+/**
+ * The props with every pattern whose scene is written in JSX replaced by one whose layers are
+ * real layers, as `withPatternLayers` of `@nmmty/adapter-react` does.
+ */
+function withPatternLayers<T>(value: T, convert: (layers: unknown[]) => Layer[], depth = 4): T {
+  if (value instanceof lc.Pattern) {
+    const src = value.src;
+    if (!lc.isPatternScene(src)) return value;
+    const list = (Array.isArray(src.layers) ? src.layers : [src.layers]).flat(
+      Number.POSITIVE_INFINITY,
+    );
+    if (!list.some(isElement)) return value;
+    return new lc.Pattern({
+      props: {
+        type: value.type,
+        src: { width: src.width, height: src.height, layers: convert(list) },
+      },
+    }) as T;
+  }
+  if (depth <= 0 || value === null || typeof value !== "object") return value;
+  if (Array.isArray(value)) {
+    let changed = false;
+    const out = value.map((item) => {
+      const next = withPatternLayers(item, convert, depth - 1);
+      if (next !== item) changed = true;
+      return next;
+    });
+    return (changed ? out : value) as T;
+  }
+  if (Object.getPrototypeOf(value) !== Object.prototype) return value;
+  let out: Record<string, unknown> | null = null;
+  for (const [key, item] of Object.entries(value)) {
+    const next = withPatternLayers(item, convert, depth - 1);
+    if (next !== item) {
+      out ??= { ...(value as Record<string, unknown>) };
+      out[key] = next;
+    }
+  }
+  return (out ?? value) as T;
+}
+
+function build(
+  nodes: unknown[],
+  seen: (layer: Layer, loc: number | undefined) => void,
+  patterns: PatternSceneRun[],
+): Layer[] {
   const out: Layer[] = [];
   for (const node of (nodes as unknown[]).flat(Number.POSITIVE_INFINITY)) {
     if (!isElement(node)) continue;
     const { type } = node;
     if (type === FRAGMENT) {
-      out.push(...build(childrenOf(node), seen));
+      out.push(...build(childrenOf(node), seen, patterns));
       continue;
     }
     const {
@@ -299,7 +367,7 @@ function build(nodes: unknown[], seen: (layer: Layer, loc: number | undefined) =
     if (type === "group") {
       const instance = lc.createElement("group", props) as Layer;
       seen(instance, at);
-      const kids = build(childrenOf(node), seen);
+      const kids = build(childrenOf(node), seen, patterns);
       if (kids.length > 0) (instance as lc.Group).add(...(kids as lc.AnyLayer[]));
       out.push(instance);
       continue;
@@ -308,15 +376,55 @@ function build(nodes: unknown[], seen: (layer: Layer, loc: number | undefined) =
       LAYER_CLASS
     ];
     if (!cls) continue;
-    const instance = new cls(props, {});
+    const scenes: Array<Omit<PatternSceneRun, "owner">> = [];
+    const layerProps = withPatternLayers(props, (list) => {
+      const made = build(list, seen, patterns);
+      return made;
+    });
+    // The scenes found are those whose layers were just made: read them back from the new patterns.
+    collectScenes(layerProps, props, scenes);
+    const instance = new cls(layerProps, {});
+    for (const scene of scenes) patterns.push({ ...scene, owner: instance });
     seen(instance, at);
-    const kids = build(childrenOf(node), seen);
+    const kids = build(childrenOf(node), seen, patterns);
     if (kids.length > 0 && typeof (instance as { add?: unknown }).add === "function") {
       (instance as unknown as { add(...l: Layer[]): void }).add(...kids);
     }
     out.push(instance);
   }
   return out;
+}
+
+/** The pattern scenes in `after` that `withPatternLayers` made from `before`. */
+function collectScenes(
+  after: unknown,
+  before: unknown,
+  out: Array<Omit<PatternSceneRun, "owner">>,
+  depth = 4,
+  path: string[] = [],
+): void {
+  if (after === before) return;
+  if (after instanceof lc.Pattern && lc.isPatternScene(after.src)) {
+    const { width, height, layers } = after.src;
+    out.push({
+      width,
+      height,
+      path,
+      roots: (Array.isArray(layers) ? layers : [layers]) as Layer[],
+    });
+    return;
+  }
+  if (depth <= 0 || !after || typeof after !== "object" || !before || typeof before !== "object")
+    return;
+  for (const key of Object.keys(after)) {
+    collectScenes(
+      (after as Record<string, unknown>)[key],
+      (before as Record<string, unknown>)[key],
+      out,
+      depth - 1,
+      [...path, key],
+    );
+  }
 }
 
 /** An error thrown while running, pointed at the line it came from when the stack says so. */

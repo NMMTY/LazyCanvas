@@ -5,11 +5,12 @@ import {
   type ItemState,
   type PropChange,
   REMOVE,
+  RawCode,
   type SourceModel,
   helperCall,
   toCodeValue,
 } from "@nmmty/editor-core";
-import { type AnyLayer, Gradient, type Group, Pattern } from "@nmmty/lazycanvas";
+import { type AnyLayer, Gradient, type Group, Pattern, isPatternScene } from "@nmmty/lazycanvas";
 import { Fragment } from "react";
 import {
   EFFECT_BASE,
@@ -50,6 +51,8 @@ export interface EditContext {
   box: { x: number; y: number; width: number; height: number } | null;
   /** Ids of the layers a link may follow. */
   ids: string[];
+  /** Opens the scene of the pattern the layer is filled with. */
+  openPattern?: () => void;
 }
 
 export function setOf(ctx: EditContext, path: string[], value: CodeValue | typeof REMOVE) {
@@ -384,7 +387,9 @@ function makeGradient(ctx: EditContext, type: string, stops: Gradient["stops"], 
 
 export function FillEditor({ ctx, path, title }: { ctx: EditContext; path: string[]; title: string }) {
   const state = ctx.model.describe(ctx.element, path);
-  if (state.kind === "expression") {
+  const drawnValue = readValue(ctx.layer.props, path);
+  // A pattern of layers is not a literal, but its fields are written in the code.
+  if (state.kind === "expression" && !(drawnValue instanceof Pattern)) {
     return (
       <section className={styles.section}>
         <SectionHead title={title} />
@@ -392,7 +397,7 @@ export function FillEditor({ ctx, path, title }: { ctx: EditContext; path: strin
       </section>
     );
   }
-  const value = state.kind === "literal" ? state.value : readValue(ctx.layer.props, path);
+  const value = state.kind === "literal" ? state.value : drawnValue;
   const mode: FillMode = value instanceof Gradient ? "gradient" : value instanceof Pattern ? "pattern" : "solid";
   const solid = typeof value === "string" ? value : undefined;
   const set = (v: CodeValue) => setOf(ctx, path, v);
@@ -440,23 +445,72 @@ export function FillEditor({ ctx, path, title }: { ctx: EditContext; path: strin
         </div>
       )}
       {mode === "gradient" && <GradientFields ctx={ctx} path={path} gradient={value as Gradient} />}
-      {mode === "pattern" && (
-        <Fields
-          ctx={ctx}
-          base={path}
-          fields={[
-            {
-              label: "Repeat",
-              path: ["type"],
-              kind: "select",
-              options: ["repeat", "repeat-x", "repeat-y", "no-repeat"],
-              fallback: "repeat",
-            },
-            { label: "Image URL", path: ["src"], kind: "text" },
-          ]}
-        />
-      )}
+      {mode === "pattern" && <PatternFields ctx={ctx} path={path} pattern={value as Pattern} />}
     </section>
+  );
+}
+
+/** A tile of layers a new pattern scene starts with. */
+const NEW_TILE = new RawCode(
+  `{ width: 20, height: 20, layers: (<Group><Morph color="#94a3b8" size={{ width: 10, height: 10 }} position={{ x: 0, y: 0 }} centring="none" /></Group>) }`,
+  [
+    { name: "Group", from: "@nmmty/adapter-react" },
+    { name: "Morph", from: "@nmmty/adapter-react" },
+  ],
+);
+
+function PatternFields({ ctx, path, pattern }: { ctx: EditContext; path: string[]; pattern: Pattern }) {
+  const scene = isPatternScene(pattern.src);
+  const repeat: FieldDef = {
+    label: "Repeat",
+    path: ["type"],
+    kind: "select",
+    options: ["repeat", "repeat-x", "repeat-y", "no-repeat"],
+    fallback: "repeat",
+  };
+  return (
+    <>
+      <div className={styles.field}>
+        <FieldLabel label="Tile" />
+        <span className={styles.segmented}>
+          <button
+            type="button"
+            disabled={ctx.disabled}
+            className={scene ? styles.segment : styles.segmentActive}
+            onClick={() => scene && setOf(ctx, [...path, "src"], "/example/stars.png")}
+          >
+            Image
+          </button>
+          <button
+            type="button"
+            disabled={ctx.disabled}
+            className={scene ? styles.segmentActive : styles.segment}
+            onClick={() => !scene && setOf(ctx, [...path, "src"], NEW_TILE)}
+          >
+            Layers
+          </button>
+        </span>
+      </div>
+      {scene ? (
+        <>
+          <Fields
+            ctx={ctx}
+            base={path}
+            fields={[
+              repeat,
+              { label: "Tile W", path: ["src", "width"], kind: "number", min: 1, half: true },
+              { label: "Tile H", path: ["src", "height"], kind: "number", min: 1, half: true },
+            ]}
+          />
+          <button type="button" className={styles.wideButton} disabled={!ctx.openPattern} onClick={() => ctx.openPattern?.()}>
+            Edit the tile
+          </button>
+          <p className={styles.hint}>Or double-click the layer on the canvas. Esc goes back.</p>
+        </>
+      ) : (
+        <Fields ctx={ctx} base={path} fields={[repeat, { label: "Image URL", path: ["src"], kind: "text" }]} />
+      )}
+    </>
   );
 }
 

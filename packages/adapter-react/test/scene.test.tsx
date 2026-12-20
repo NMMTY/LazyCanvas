@@ -3,7 +3,7 @@ import { NodeCanvasAdapter } from "@nmmty/adapter-node";
 import { FontsManager } from "@nmmty/lazycanvas";
 import * as lc from "@nmmty/lazycanvas";
 import { Fonts } from "@nmmty/lazycanvas/fonts";
-import { StrictMode, act, createRef, useState } from "react";
+import { StrictMode, act, createRef, isValidElement, useState } from "react";
 import { type Root, createRoot } from "react-dom/client";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import {
@@ -92,6 +92,46 @@ describe("<Scene>", () => {
       </Scene>,
     );
     expect(countPixels(canvasOf(), isGreen)).toBeGreaterThan(9000);
+  });
+
+  it("tiles a pattern whose scene is written in JSX", async () => {
+    const pattern = new lc.Pattern({
+      props: {
+        type: "repeat",
+        src: {
+          width: 20,
+          height: 20,
+          layers: (
+            <Group>
+              <Morph
+                color="#ff0000"
+                size={{ width: 10, height: 10 }}
+                position={{ x: 0, y: 0 }}
+                centring="none"
+              />
+            </Group>
+          ),
+        },
+      },
+    });
+    await render(
+      <Scene width={100} height={100}>
+        <Group>
+          <Morph
+            color={pattern}
+            size={{ width: 100, height: 100 }}
+            position={{ x: 0, y: 0 }}
+            centring="none"
+          />
+        </Group>
+      </Scene>,
+    );
+    // A quarter of every tile is red.
+    const red = countPixels(canvasOf(), isRed);
+    expect(red).toBeGreaterThan(2300);
+    expect(red).toBeLessThan(2700);
+    // The pattern written in the code is left as it was.
+    expect(isValidElement((pattern.src as { layers: unknown }).layers)).toBe(true);
   });
 
   it("nests layers inside <Group> and lays them out as a flex row", async () => {

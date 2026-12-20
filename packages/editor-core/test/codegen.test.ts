@@ -197,3 +197,65 @@ export default function Fonts() {
     expect(code).not.toContain('"Arial").setWeight');
   });
 });
+
+describe("patterns of layers", () => {
+  const tiled = `import { Scene, Group, Morph } from "@nmmty/adapter-react";
+import { Pattern } from "@nmmty/lazycanvas";
+
+const checker = {
+  width: 20,
+  height: 20,
+  layers: (
+    <Group>
+      <Morph color="#ff0000" size={{ width: 10, height: 10 }} position={{ x: 0, y: 0 }} centring="none" />
+    </Group>
+  ),
+};
+
+export default function Tiled() {
+  return (
+    <Scene width={100} height={60}>
+      <Group>
+        <Morph color={new Pattern({ props: { type: "repeat", src: checker } })} size={{ width: 100, height: 60 }} position={{ x: 0, y: 0 }} centring="none" />
+      </Group>
+    </Scene>
+  );
+}
+`;
+
+  it("runs the scene of a pattern and maps its layers to the code", () => {
+    const out = runSource(tiled);
+    if (!out.ok) throw new Error(JSON.stringify(out.diagnostics));
+    expect(out.result.patterns).toHaveLength(1);
+    const [scene] = out.result.patterns;
+    expect([scene.width, scene.height, scene.roots.length]).toEqual([20, 20, 1]);
+    const inner = (scene.roots[0] as lc.Group).layers[0];
+    expect(out.result.sourceOf(inner as never)?.element).toBe(
+      tiled.indexOf('<Morph color="#ff0000"'),
+    );
+    expect(out.result.layers).toContain(inner);
+    expect(scene.owner.type).toBe("morph");
+    expect(scene.path).toEqual(["color"]);
+  });
+
+  it("tiles the scene where the playground draws it", async () => {
+    const out = runSource(tiled);
+    if (!out.ok) throw new Error("does not run");
+    const scene = new lc.Scene(100, 60, { adapter });
+    for (const r of out.result.roots) scene.load(r);
+    await scene.renderFrame(0);
+    const data = scene.getImageData();
+    const at = (x: number, y: number) => [...data.slice((y * 100 + x) * 4, (y * 100 + x) * 4 + 4)];
+    expect(at(45, 25)).toEqual([255, 0, 0, 255]);
+    expect(at(55, 25)[3]).toBe(0);
+  });
+
+  it("draws the same in the playground and in both Node.js scripts", async () => {
+    const expected = await pixelsOfRun(tiled);
+    for (const variant of ["classic", "jsx"] as const) {
+      const code = toNodeCode(tiled, { variant, width: 100, height: 60 });
+      const actual = await pixelsOf(runNodeCode(code, variant === "jsx"));
+      expect(actual.equals(expected)).toBe(true);
+    }
+  });
+});

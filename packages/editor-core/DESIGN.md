@@ -35,6 +35,7 @@ image the way you would in Figma and copy the code into your own app. This packa
 | Images without CORS | The preview's adapter loads an image again through `/api/og/proxy` when it fails from another origin; the code keeps the URL and the inspector says so. The proxy fetches only http(s) from public addresses (every redirect checked), only `image/*`, at most 10 MB in 10 s. A host that resolves differently between the check and the fetch (DNS rebinding) is not caught. |
 | Fonts | Families that are neither the system's nor bundled are fetched from Google Fonts by name in the browser (Geist too). The Node.js script loads Geist from `@nmmty/lazycanvas/fonts` and registers the other families from `./fonts/<Family>-<Weight>.ttf`, saying where to download them. |
 | Canvas tools | Point handles for `Line`, `Bezier`, `Quadratic` (ends and control points), `Polygon` (radius) and `Path2D` (every point of its path data; moving the end of a relative segment moves the next one back). Moving, resizing and dragging a point snap to the edges and centres of other layers and of the canvas (Alt: off), with guides. Rulers on two sides. Double-clicking a text edits it in place (Enter keeps it, Shift+Enter adds a line, Esc drops it). Only values written as numbers get handles. |
+| Patterns of layers | Written as `new Pattern({ props: { src: { width, height, layers: <Group>…</Group> } } })` (a library addition). The run keeps each such scene with the layer it fills (`run.patterns`); its layers map to the code like any other. Double-clicking the layer, or "Edit the tile" in the inspector, shows the tile as the document on the canvas: layers, inspector, insertion, snapping and the size fields work on it; Esc or "← Scene" goes back. The Node.js scripts draw it as the playground does. |
 | Type checking | Monaco gets the declarations of `@nmmty/lazycanvas`, `@nmmty/adapter-react` and React from `/playground/types`, a JSON file made at build time (~430 kB, loaded with the editor). `csstype` is a stub. |
 | Dragging | While dragging, the planned prop changes are applied to a draft of the code, which is run and drawn once per animation frame (running the profile card takes ~7 ms). Only the drop is committed, as one undo step. |
 | Layers the scene holds directly | The layout pass sizes and places every root layer to the whole canvas, whatever its own `position` and `size`. The editor follows the library: root layers cannot be moved or resized on the canvas. |
@@ -72,7 +73,7 @@ image the way you would in Figma and copy the code into your own app. This packa
    lengths with a fraction or a sign (`"12.5%"`), and optional `props` for `new Gradient/Pattern/Link`.
 4. Point handles and `Path2D`, snapping and rulers, in-place text, the image proxy, export, fonts. Library additions:
    `pixelRatio` (with blurs, shadows and filters that grow with it), and `Path2D` taking `id`, `zIndex` and `visible`
-   from its props. Nested scenes as patterns wait for a way to write one in TSX (see below).
+   from its props. Patterns of layers (`src: { width, height, layers }`), edited as a document of their own.
 
 ## API
 

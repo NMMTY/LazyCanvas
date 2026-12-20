@@ -12,6 +12,10 @@ the project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html
 ## [Unreleased]
 
 ### Added
+- **Patterns of layers** (`@nmmty/lazycanvas`, `@nmmty/adapter-react`): `new Pattern({ props: { src: { width, height,
+  layers } } })` tiles a small scene, drawn with the adapter of the canvas the pattern is drawn on, so the same code
+  works in Node.js and in the browser. With the JSX runtime `layers` is a layer tree; with `<Scene>` of
+  `@nmmty/adapter-react` it can be JSX. Saved to JSON and read back by `JSONReader`.
 - **`pixelRatio`** (`@nmmty/lazycanvas`): `new Scene(w, h, { adapter, pixelRatio: 2 })` draws the same scene on a
   canvas twice as wide and high, for a sharp picture on a 2× display or a 2× export. Sizes, positions, `%`, `vw`/`vh`
   and `layerAt`/`worldBounds` stay in pixels of the scene; `scene.width` and `scene.height` are those of the canvas.
