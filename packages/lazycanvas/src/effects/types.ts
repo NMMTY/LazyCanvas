@@ -127,6 +127,12 @@ export interface EffectEnv<O = Record<string, any>> {
   supportsFilter: boolean;
   /** The key under which pictures that never change may be remembered. */
   cacheKey: object;
+  /**
+   * Device pixels for every pixel of the scene (`Scene` option `pixelRatio`). The surfaces are in
+   * device pixels, and so are `ctx.filter` blurs and `ctx.shadowBlur`: multiply lengths given to
+   * them by it.
+   */
+  pixelRatio?: number;
 }
 
 /** How an effect is drawn. */

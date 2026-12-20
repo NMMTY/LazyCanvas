@@ -82,6 +82,9 @@ export class Scene {
    * @param {boolean | BakeOptions} [opts.bake] - Draw the layers that stay the same from one frame to the next
    * as one picture. For a template with a lot that never moves and a few things that do: shadows, blurs and
    * text are paid for once and not on every frame. What changes is noticed, nothing has to be declared. See `Baker`.
+   * @param {number} [opts.pixelRatio] - Device pixels for every pixel of the scene (default `1`): `2` draws the
+   * same picture on a canvas twice as wide and high, as sharp as a 2× display or a 2× export needs. Layers keep
+   * their sizes in scene pixels; `width` and `height` of the scene are those of the canvas.
    * @throws {LazyError} If no adapter is given.
    */
   constructor(
@@ -95,6 +98,7 @@ export class Scene {
       bake?: boolean | BakeOptions;
       history?: boolean | { maxSeconds?: number; maxEntries?: number };
       timeStep?: number;
+      pixelRatio?: number;
     } = {},
   ) {
     this.lazyCanvas = new LazyCanvas(ModernRenderPipeline, opts).create(width, height);

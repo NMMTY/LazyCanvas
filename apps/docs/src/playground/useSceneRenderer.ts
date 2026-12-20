@@ -1,9 +1,10 @@
 "use client";
 
-import { BrowserCanvasAdapter } from "@nmmty/adapter-browser";
-import type { RunResult } from "@nmmty/editor-core";
+import { type RunResult, fontsOf } from "@nmmty/editor-core";
 import { type ICanvas, Scene, collectFontSpecs } from "@nmmty/lazycanvas";
 import { useEffect, useRef, useState } from "react";
+import type { PlaygroundAdapter } from "./adapter";
+import { loadGoogleFonts } from "./googleFonts";
 
 /** Copies a finished frame from the back buffer onto the visible canvas in one step. */
 function present(target: HTMLCanvasElement, source: ICanvas): void {
@@ -25,26 +26,31 @@ function present(target: HTMLCanvasElement, source: ICanvas): void {
  *
  * Returns the scene and the run whose layers are on screen: only those know where they were drawn.
  */
-export function useSceneRenderer(canvas: HTMLCanvasElement | null, run: RunResult | null) {
-  const sceneRef = useRef<{ scene: Scene; width: number; height: number } | null>(null);
-  const adapterRef = useRef<BrowserCanvasAdapter | null>(null);
+export function useSceneRenderer(
+  canvas: HTMLCanvasElement | null,
+  run: RunResult | null,
+  adapter: PlaygroundAdapter,
+) {
+  const sceneRef = useRef<{ scene: Scene; width: number; height: number; ratio: number } | null>(null);
   const [drawn, setDrawn] = useState<{ run: RunResult; scene: Scene } | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     if (!canvas || !run) return;
     let cancelled = false;
-    const adapter = (adapterRef.current ??= new BrowserCanvasAdapter());
+    // As many device pixels as the display has, so the preview is sharp (at most 2: it is drawn often).
+    const ratio = Math.min(2, Math.max(1, window.devicePixelRatio || 1));
     let entry = sceneRef.current;
-    if (!entry || entry.width !== run.width || entry.height !== run.height) {
+    if (!entry || entry.width !== run.width || entry.height !== run.height || entry.ratio !== ratio) {
       const scene: Scene = new Scene(run.width, run.height, {
         adapter,
         cache: true,
+        pixelRatio: ratio,
         onFrameDrawn: () => {
           if (sceneRef.current?.scene === scene) present(canvas, scene.lazyCanvas.canvas);
         },
       });
-      entry = { scene, width: run.width, height: run.height };
+      entry = { scene, width: run.width, height: run.height, ratio };
       sceneRef.current = entry;
     }
     const { scene } = entry;
@@ -53,6 +59,7 @@ export function useSceneRenderer(canvas: HTMLCanvasElement | null, run: RunResul
       try {
         const layout = scene.lazyCanvas.manager.layout;
         if (layout?.ready) await layout.ready;
+        await loadGoogleFonts(fontsOf(run.layers));
         await adapter.loadFonts(collectFontSpecs(run.roots));
         await adapter.fontsReady();
         if (cancelled) return;
@@ -69,7 +76,7 @@ export function useSceneRenderer(canvas: HTMLCanvasElement | null, run: RunResul
     return () => {
       cancelled = true;
     };
-  }, [canvas, run]);
+  }, [canvas, run, adapter]);
 
   return { drawn, error };
 }

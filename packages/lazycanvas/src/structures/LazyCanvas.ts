@@ -1,6 +1,13 @@
 import { type AnyExport, Export, type JSONLayer } from "../types";
 import type { ICanvas, ICanvasAdapter, ICanvasRenderingContext2D } from "../types";
-import { LazyError, LazyLog, registerPath2D, resize, resizeLayers } from "../utils";
+import {
+  LazyError,
+  LazyLog,
+  registerPath2D,
+  resize,
+  resizeLayers,
+  setPixelRatio,
+} from "../utils";
 import type { IGroup } from "./components";
 import {
   type BakeOptions,
@@ -70,6 +77,9 @@ export class LazyCanvas implements ILazyCanvas {
   /** Draws what stays the same from frame to frame as one picture; `undefined` unless created with `bake`. */
   baker?: Baker;
 
+  /** How many device pixels the canvas has for every pixel of the scene. */
+  readonly pixelRatio: number;
+
   constructor(
     renderPipline: RenderManagerConstructor = ClassicRenderPipeline,
     opts?: {
@@ -78,6 +88,7 @@ export class LazyCanvas implements ILazyCanvas {
       adapter?: ICanvasAdapter;
       cache?: boolean | LayerCacheOptions;
       bake?: boolean | BakeOptions;
+      pixelRatio?: number;
     },
   ) {
     if (!opts?.adapter) {
@@ -88,6 +99,11 @@ export class LazyCanvas implements ILazyCanvas {
       );
     }
     this.adapter = opts.adapter;
+    const ratio = opts.pixelRatio ?? 1;
+    if (!(ratio > 0) || !Number.isFinite(ratio)) {
+      throw new LazyError(`pixelRatio must be a positive number, not ${opts.pixelRatio}`);
+    }
+    this.pixelRatio = ratio;
     // Make the adapter's Path2D reachable from layers created without one.
     registerPath2D(this.adapter.Path2D);
     this.canvas = this.adapter.createCanvas(0, 0);
@@ -128,9 +144,17 @@ export class LazyCanvas implements ILazyCanvas {
    * @param {AnyExport} type - The target format.
    * @returns {this} The current instance for chaining.
    */
+  /** A canvas for a scene of `width` × `height`, with `pixelRatio` device pixels to each of its pixels. */
+  private makeCanvas(width: number, height: number): ICanvas {
+    const ratio = this.pixelRatio;
+    const canvas = this.adapter.createCanvas(Math.round(width * ratio), Math.round(height * ratio));
+    setPixelRatio(canvas, ratio);
+    return canvas;
+  }
+
   public setExportType(type: AnyExport): this {
     this.options.exportType = type;
-    this.canvas = this.adapter.createCanvas(this.options.width, this.options.height);
+    this.canvas = this.makeCanvas(this.options.width, this.options.height);
     this.ctx = this.canvas.getContext("2d");
     this.cache?.clear();
     this.baker?.clear();
@@ -160,7 +184,7 @@ export class LazyCanvas implements ILazyCanvas {
     }
     this.options.width = resize(this.options.width, ratio) as number;
     this.options.height = resize(this.options.height, ratio) as number;
-    this.canvas = this.adapter.createCanvas(this.options.width, this.options.height);
+    this.canvas = this.makeCanvas(this.options.width, this.options.height);
     this.ctx = this.canvas.getContext("2d");
     this.cache?.clear();
     this.baker?.clear();
@@ -179,7 +203,7 @@ export class LazyCanvas implements ILazyCanvas {
   create(width: number, height: number): this {
     this.options.width = width;
     this.options.height = height;
-    this.canvas = this.adapter.createCanvas(width, height);
+    this.canvas = this.makeCanvas(width, height);
     this.ctx = this.canvas.getContext("2d");
     this.manager.layers = new LayersManager({
       debug: this.manager.layers.debug,

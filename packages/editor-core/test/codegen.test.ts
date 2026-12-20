@@ -155,3 +155,45 @@ describe("JSON", () => {
     expect(applyJSONEdit(badge, out.result, JSON.stringify(doc)).ok).toBe(false);
   });
 });
+
+describe("fonts in the Node script", () => {
+  it("loads the bundled fonts and says where the others go", async () => {
+    const { fontsOf, googleFontsUrl, fontSource } = await import("../src");
+    const src = `import { Scene, Group, Text } from "@nmmty/adapter-react";
+
+export default function Fonts() {
+  return (
+    <Scene width={300} height={100}>
+      <Group>
+        <Text text="a" color="#fff" align="left" font={{ family: "Geist", size: 20, weight: 600 }} />
+        <Text text="b" color="#fff" align="left" font={{ family: "Pangolin", size: 20, weight: 400 }} />
+        <Text text="c" color="#fff" align="left" font={{ family: "Open Sans, sans-serif", size: 20, weight: 700 }} />
+        <Text text="d" color="#fff" align="left" font={{ family: "Arial", size: 20, weight: 400 }} />
+      </Group>
+    </Scene>
+  );
+}
+`;
+    const run = runSource(src);
+    if (!run.ok) throw new Error("does not run");
+    const fonts = fontsOf(run.result.layers);
+    expect(fonts.map((f) => [f.family, fontSource(f.family)])).toEqual([
+      ["Geist", "bundled"],
+      ["Pangolin", "google"],
+      ["Open Sans", "google"],
+      ["Arial", "system"],
+    ]);
+    expect(googleFontsUrl("Open Sans", [700, 400])).toBe(
+      "https://fonts.googleapis.com/css2?family=Open+Sans:wght@400;700&display=swap",
+    );
+    const code = toNodeCode(src, { variant: "classic", width: 300, height: 100, fonts });
+    expect(code).toContain(`import { Fonts } from "@nmmty/lazycanvas/fonts";`);
+    expect(code).toContain("scene.lazyCanvas.manager.fonts.loadFonts(Fonts);");
+    expect(code).toMatch(/import \{[^}]*\bFont\b[^}]*\} from "@nmmty\/lazycanvas";/);
+    expect(code).toContain(
+      `scene.lazyCanvas.manager.fonts.add(new Font().setFamily("Open Sans").setWeight(700).setPath("./fonts/OpenSans-Bold.ttf"));`,
+    );
+    expect(code).toContain("https://fonts.google.com/specimen/Pangolin");
+    expect(code).not.toContain('"Arial").setWeight');
+  });
+});

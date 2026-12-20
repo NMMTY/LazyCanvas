@@ -11,7 +11,16 @@ the project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html
 
 ## [Unreleased]
 
+### Added
+- **`pixelRatio`** (`@nmmty/lazycanvas`): `new Scene(w, h, { adapter, pixelRatio: 2 })` draws the same scene on a
+  canvas twice as wide and high, for a sharp picture on a 2× display or a 2× export. Sizes, positions, `%`, `vw`/`vh`
+  and `layerAt`/`worldBounds` stay in pixels of the scene; `scene.width` and `scene.height` are those of the canvas.
+  Shadows, `filter` lengths and the blurs, offsets and grain of the built-in effects grow with it, so the picture
+  looks the same at any ratio. Custom effects get `env.pixelRatio` for the same.
+
 ### Fixed
+- **`Path2D` keeps `id`, `zIndex` and `visible` from its props** (`@nmmty/lazycanvas`): `<Path2D id="logo" visible={false} />`
+  and `new Path2D({ id, zIndex, visible })` were given a generated id, `zIndex` 1 and were always visible.
 - **JSON keeps layers inside layers** (`@nmmty/lazycanvas`): `toJSON()` of a layer that holds other layers (a card
   `Morph` with its content, as `<Morph>` children in JSX) writes them under `layers`, as a `Group` does, and
   `JSONReader` puts them back. Before, they were lost on export.

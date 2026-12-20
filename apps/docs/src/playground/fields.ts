@@ -53,10 +53,12 @@ export interface Section {
 
 export const WEIGHTS = ["100", "200", "300", "400", "500", "600", "700", "800", "900", "950"] as const;
 
-/** Fonts every browser has, Geist which the docs load, and a few Google Fonts the page fetches by name. */
+/**
+ * Fonts every system has, Geist (bundled with LazyCanvas for Node.js), and a few Google Fonts. Any
+ * other family is fetched from Google Fonts by name.
+ */
 export const FONTS = [
   "Geist",
-  "Geist Mono",
   "sans-serif",
   "serif",
   "monospace",

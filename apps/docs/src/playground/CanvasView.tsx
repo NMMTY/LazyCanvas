@@ -1,20 +1,29 @@
 "use client";
 
 import {
+  type Box,
   type Handle,
   type MoveMode,
+  type PointHandle,
   type PropChange,
   type RunResult,
+  type SnapEdge,
+  type SnapTargets,
   type SourceModel,
   moveMode,
   planMove,
+  planPoint,
   planReorder,
   planResize,
+  pointHandles,
   resizeTarget,
+  snapBox,
+  snapTargets,
 } from "@nmmty/editor-core";
 import type { AnyLayer, Group, Scene } from "@nmmty/lazycanvas";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import styles from "./playground.module.scss";
+import { Rulers } from "./Rulers";
 
 type Layer = AnyLayer | Group;
 type Point = { x: number; y: number };
@@ -43,9 +52,19 @@ interface CanvasViewProps {
 const HANDLES: Handle[] = ["nw", "n", "ne", "e", "se", "s", "sw", "w"];
 const DRAG_THRESHOLD = 3;
 
+/** Within how many screen pixels a dragged edge snaps to a line. */
+const SNAP_PX = 6;
+const ALL_EDGES: { x: SnapEdge[]; y: SnapEdge[] } = {
+  x: ["start", "center", "end"],
+  y: ["start", "center", "end"],
+};
+
+type Snapping = { box: Box; targets: SnapTargets } | null;
+
 type Drag =
   | { kind: "pending"; layer: Layer; start: Point; pointer: number }
-  | { kind: "move"; layer: Layer; mode: MoveMode; start: Point }
+  | { kind: "move"; layer: Layer; mode: MoveMode; start: Point; snap: Snapping }
+  | { kind: "point"; handle: PointHandle; start: Point; snap: Snapping }
   | {
       kind: "reorder";
       layer: Layer;
@@ -53,7 +72,14 @@ type Drag =
       start: Point;
       drop: { before: number | null; index: number; unchanged: boolean; mark: { x1: number; y1: number; x2: number; y2: number } | null } | null;
     }
-  | { kind: "resize"; layer: Layer; handle: Handle; start: Point; target: Exclude<ReturnType<typeof resizeTarget>, { reason: string } & { element?: never }> }
+  | {
+      kind: "resize";
+      layer: Layer;
+      handle: Handle;
+      start: Point;
+      target: Exclude<ReturnType<typeof resizeTarget>, { reason: string } & { element?: never }>;
+      snap: Snapping;
+    }
   | { kind: "pan"; start: Point; origin: Point };
 
 /** The canvas with selection, hover, dragging, resizing, zoom and pan. */
@@ -64,6 +90,9 @@ export function CanvasView(props: CanvasViewProps) {
   const [pan, setPan] = useState<Point>({ x: 0, y: 0 });
   const [drag, setDrag] = useState<Drag | null>(null);
   const [space, setSpace] = useState(false);
+  const [guides, setGuides] = useState<{ x: number | null; y: number | null }>({ x: null, y: null });
+  const [viewportSize, setViewportSize] = useState({ width: 0, height: 0 });
+  const [editing, setEditing] = useState<{ layer: Layer; element: number; value: string } | null>(null);
   const dragRef = useRef<Drag | null>(null);
   dragRef.current = drag;
   const propsRef = useRef(props);
@@ -88,6 +117,7 @@ export function CanvasView(props: CanvasViewProps) {
     if (!vp) return;
     let first = true;
     const ro = new ResizeObserver(() => {
+      setViewportSize({ width: vp.clientWidth, height: vp.clientHeight });
       if (first) {
         first = false;
         return;
@@ -155,6 +185,90 @@ export function CanvasView(props: CanvasViewProps) {
     }
   };
 
+  /** The boxes a drag of `layer` can snap to: every other drawn layer, and the canvas. */
+  const snappingFor = (layer: Layer | null, box: Box): Snapping => {
+    if (!drawn) return null;
+    const inside = (l: Layer): boolean => {
+      for (let p: Layer | null | undefined = l; p; p = (p as { parent?: Layer | null }).parent) {
+        if (p === layer) return true;
+      }
+      return false;
+    };
+    const boxes: Box[] = [];
+    for (const l of drawn.run.layers) {
+      if (layer && inside(l)) continue;
+      try {
+        if (l.visible && l.isDrawn()) boxes.push(l.worldBounds());
+      } catch {
+        // A layer without a box (not drawn yet) gives no lines.
+      }
+    }
+    return { box, targets: snapTargets(boxes, { width, height }) };
+  };
+
+  /** The drag `(dx, dy)` nudged so the edges land on a line; shows the guides. */
+  const snapped = (
+    snap: Snapping,
+    dx: number,
+    dy: number,
+    edges: { x: SnapEdge[]; y: SnapEdge[] },
+    moved: (dx: number, dy: number) => Box,
+    off: boolean,
+  ): Point => {
+    if (!snap || off) {
+      setGuides({ x: null, y: null });
+      return { x: dx, y: dy };
+    }
+    const s = snapBox(moved(dx, dy), snap.targets, SNAP_PX / zoom, edges);
+    setGuides({ x: s.guideX, y: s.guideY });
+    return { x: dx + s.dx, y: dy + s.dy };
+  };
+
+  const resizeEdges = (handle: Handle): { x: SnapEdge[]; y: SnapEdge[] } => ({
+    x: handle.includes("w") ? ["start"] : handle.includes("e") ? ["end"] : [],
+    y: handle.includes("n") ? ["start"] : handle.includes("s") ? ["end"] : [],
+  });
+  const resizedBox = (box: Box, handle: Handle) => (dx: number, dy: number): Box => {
+    const b = { ...box };
+    if (handle.includes("w")) {
+      b.x += dx;
+      b.width -= dx;
+    }
+    if (handle.includes("e")) b.width += dx;
+    if (handle.includes("n")) {
+      b.y += dy;
+      b.height -= dy;
+    }
+    if (handle.includes("s")) b.height += dy;
+    return b;
+  };
+
+  /** The drag of the current gesture, snapped, for planning its changes. */
+  const dragDelta = (d: Drag, p: Point, off: boolean): Point => {
+    const dx = p.x - (d as { start: Point }).start.x;
+    const dy = p.y - (d as { start: Point }).start.y;
+    if (d.kind === "move") {
+      const box = d.snap?.box;
+      return snapped(d.snap, dx, dy, ALL_EDGES, (x, y) => ({ ...box!, x: box!.x + x, y: box!.y + y }), off);
+    }
+    if (d.kind === "resize") {
+      return snapped(d.snap, dx, dy, resizeEdges(d.handle), resizedBox(d.snap?.box ?? d.target.box, d.handle), off);
+    }
+    if (d.kind === "point") {
+      const h = d.handle;
+      return snapped(d.snap, dx, dy, { x: ["start"], y: ["start"] }, (x, y) => ({ x: h.x + x, y: h.y + y, width: 0, height: 0 }), off);
+    }
+    return { x: dx, y: dy };
+  };
+
+  const boxOf = (layer: Layer): Box | null => {
+    try {
+      return layer.isDrawn() ? layer.worldBounds() : null;
+    } catch {
+      return null;
+    }
+  };
+
   const onPointerDown = (e: React.PointerEvent) => {
     if (e.button === 1 || space) {
       e.currentTarget.setPointerCapture(e.pointerId);
@@ -163,6 +277,14 @@ export function CanvasView(props: CanvasViewProps) {
     }
     if (e.button !== 0) return;
     const p = toCanvas(e);
+    const pointId = (e.target as HTMLElement).dataset.point;
+    if (pointId && selected && drawn) {
+      e.currentTarget.setPointerCapture(e.pointerId);
+      if (!props.editable) return props.onHint("Fix the errors in the code to edit on the canvas.");
+      const handle = pointHandles(selected, drawn.run, drawn.model).find((h) => h.id === pointId);
+      if (handle) setDrag({ kind: "point", handle, start: p, snap: snappingFor(selected, { x: handle.x, y: handle.y, width: 0, height: 0 }) });
+      return;
+    }
     const handle = (e.target as HTMLElement).dataset.handle as Handle | undefined;
     if (handle && selected && drawn) {
       e.currentTarget.setPointerCapture(e.pointerId);
@@ -170,7 +292,14 @@ export function CanvasView(props: CanvasViewProps) {
       const target = resizeTarget(selected, drawn.run, drawn.model);
       if (!("element" in target)) return props.onHint(target.reason);
       if (target.reason) props.onHint(target.reason);
-      setDrag({ kind: "resize", layer: selected, handle, start: p, target: target as never });
+      setDrag({
+        kind: "resize",
+        layer: selected,
+        handle,
+        start: p,
+        target: target as never,
+        snap: snappingFor(selected, boxOf(selected) ?? (target as { box: Box }).box),
+      });
       return;
     }
     const layer = hit(p);
@@ -205,13 +334,23 @@ export function CanvasView(props: CanvasViewProps) {
         setDrag(null);
         return;
       }
-      setDrag(mode.kind === "flow" ? { kind: "reorder", layer: d.layer, mode, start: d.start, drop: null } : { kind: "move", layer: d.layer, mode, start: d.start });
+      const box = boxOf(d.layer);
+      setDrag(
+        mode.kind === "flow"
+          ? { kind: "reorder", layer: d.layer, mode, start: d.start, drop: null }
+          : { kind: "move", layer: d.layer, mode, start: d.start, snap: box ? snappingFor(d.layer, box) : null },
+      );
       return;
     }
     if (d.kind === "move") {
-      props.onPreview(planMove(d.mode, p.x - d.start.x, p.y - d.start.y));
+      const delta = dragDelta(d, p, e.altKey);
+      props.onPreview(planMove(d.mode, delta.x, delta.y));
     } else if (d.kind === "resize") {
-      props.onPreview(planResize(d.target as never, d.handle, p.x - d.start.x, p.y - d.start.y));
+      const delta = dragDelta(d, p, e.altKey);
+      props.onPreview(planResize(d.target as never, d.handle, delta.x, delta.y));
+    } else if (d.kind === "point") {
+      const delta = dragDelta(d, p, e.altKey);
+      props.onPreview(planPoint(d.handle, delta.x, delta.y));
     } else if (d.kind === "reorder" && drawn) {
       const drop = planReorder(d.layer, d.mode, p, drawn.run, drawn.model);
       setDrag({ ...d, drop: { ...drop, mark: reorderMark(d.layer, d.mode, drop.index) } });
@@ -223,15 +362,23 @@ export function CanvasView(props: CanvasViewProps) {
     setDrag(null);
     if (!d) return;
     const p = toCanvas(e);
+    setGuides({ x: null, y: null });
+    const movedAtAll = d.kind !== "pan" && (p.x !== d.start.x || p.y !== d.start.y);
     if (d.kind === "move") {
       props.onPreview(null);
-      const changes = planMove(d.mode, p.x - d.start.x, p.y - d.start.y);
-      if (p.x !== d.start.x || p.y !== d.start.y) props.onCommit(changes);
+      const delta = dragDelta(d, p, e.altKey);
+      if (movedAtAll) props.onCommit(planMove(d.mode, delta.x, delta.y));
+      setGuides({ x: null, y: null });
     } else if (d.kind === "resize") {
       props.onPreview(null);
-      if (p.x !== d.start.x || p.y !== d.start.y) {
-        props.onCommit(planResize(d.target as never, d.handle, p.x - d.start.x, p.y - d.start.y));
-      }
+      const delta = dragDelta(d, p, e.altKey);
+      if (movedAtAll) props.onCommit(planResize(d.target as never, d.handle, delta.x, delta.y));
+      setGuides({ x: null, y: null });
+    } else if (d.kind === "point") {
+      props.onPreview(null);
+      const delta = dragDelta(d, p, e.altKey);
+      if (movedAtAll) props.onCommit(planPoint(d.handle, delta.x, delta.y));
+      setGuides({ x: null, y: null });
     } else if (d.kind === "reorder" && d.drop && !d.drop.unchanged) {
       props.onReorder(d.mode.element, d.mode.parent, d.drop.before);
     }
@@ -277,6 +424,15 @@ export function CanvasView(props: CanvasViewProps) {
     return drawn.run.layersOf(src.element).filter((l) => l !== selected);
   })();
 
+  const points = (() => {
+    if (!selected || !drawn || !props.editable) return [];
+    try {
+      return pointHandles(selected, drawn.run, drawn.model);
+    } catch {
+      return [];
+    }
+  })();
+
   const cursor = drag?.kind === "pan" || space ? (drag ? "grabbing" : "grab") : drag?.kind === "move" || drag?.kind === "reorder" ? "move" : "default";
 
   return (
@@ -289,6 +445,18 @@ export function CanvasView(props: CanvasViewProps) {
         onPointerMove={onPointerMove}
         onPointerUp={onPointerUp}
         onPointerLeave={() => !dragRef.current && props.onHover(null)}
+        onDoubleClick={(e) => {
+          const layer = hit(toCanvas(e));
+          if (!layer || layer.type !== "text" || !drawn) return;
+          const source = drawn.run.sourceOf(layer);
+          if (!source) return;
+          if (!props.editable) return props.onHint("Fix the errors in the code to edit on the canvas.");
+          const state = drawn.model.describe(source.element, ["text"]);
+          if (state.kind === "expression") return props.onHint(`The text is computed in the code: ${state.code}`);
+          const value = state.kind === "literal" ? String(state.value) : "";
+          props.onSelect(layer);
+          setEditing({ layer, element: source.element, value });
+        }}
       >
         <div
           className={styles.stage}
@@ -310,6 +478,25 @@ export function CanvasView(props: CanvasViewProps) {
               return pts ? <polygon key={l.id} points={pts} className={styles.instanceOutline} /> : null;
             })}
             {selected && outline(selected) && <polygon points={outline(selected)!} className={styles.selectOutline} />}
+            {guides.x !== null && (
+              <line x1={guides.x * zoom} y1={0} x2={guides.x * zoom} y2={height * zoom} className={styles.guide} />
+            )}
+            {guides.y !== null && (
+              <line x1={0} y1={guides.y * zoom} x2={width * zoom} y2={guides.y * zoom} className={styles.guide} />
+            )}
+            {!drag &&
+              points.map((h) =>
+                h.control && h.anchor ? (
+                  <line
+                    key={`l-${h.id}`}
+                    x1={h.anchor.x * zoom}
+                    y1={h.anchor.y * zoom}
+                    x2={h.x * zoom}
+                    y2={h.y * zoom}
+                    className={styles.controlLine}
+                  />
+                ) : null,
+              )}
             {drag?.kind === "reorder" && drag.drop?.mark && !drag.drop.unchanged && (
               <line
                 x1={drag.drop.mark.x1 * zoom}
@@ -320,6 +507,29 @@ export function CanvasView(props: CanvasViewProps) {
               />
             )}
           </svg>
+          {!drag &&
+            points.map((h) => (
+              <span
+                key={h.id}
+                data-point={h.id}
+                className={h.control ? styles.controlPoint : styles.point}
+                style={{ left: h.x * zoom, top: h.y * zoom }}
+                title={h.kind === "radius" ? "Drag to change the radius" : "Drag to move the point (Alt: no snapping)"}
+              />
+            ))}
+          {editing && (
+            <TextEditor
+              layer={editing.layer}
+              value={editing.value}
+              zoom={zoom}
+              onDone={(text) => {
+                setEditing(null);
+                if (text !== null && text !== editing.value) {
+                  props.onCommit([{ element: editing.element, path: ["text"], value: text }]);
+                }
+              }}
+            />
+          )}
           {selectedBox && !drag && (
             <div
               className={styles.handles}
@@ -337,6 +547,13 @@ export function CanvasView(props: CanvasViewProps) {
           )}
         </div>
       </div>
+      <Rulers
+        zoom={zoom}
+        pan={pan}
+        viewport={viewportSize}
+        canvas={{ width, height }}
+        selection={selected ? boxOf(selected) : null}
+      />
       <div className={styles.zoomBar}>
         <button type="button" className={styles.iconButton} onClick={() => zoomBy(1 / 1.25)} aria-label="Zoom out">
           −
@@ -380,4 +597,73 @@ function isTyping(target: EventTarget | null): boolean {
   const el = target as HTMLElement | null;
   if (!el) return false;
   return el.tagName === "INPUT" || el.tagName === "TEXTAREA" || el.tagName === "SELECT" || el.isContentEditable;
+}
+
+/** Edits the text of a text layer where it is drawn: Enter keeps it, Shift+Enter adds a line, Esc drops it. */
+function TextEditor({
+  layer,
+  value,
+  zoom,
+  onDone,
+}: {
+  layer: Layer;
+  value: string;
+  zoom: number;
+  onDone(text: string | null): void;
+}) {
+  const ref = useRef<HTMLTextAreaElement>(null);
+  const done = useRef(false);
+  const finish = (text: string | null) => {
+    if (done.current) return;
+    done.current = true;
+    onDone(text);
+  };
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    el.focus();
+    el.select();
+  }, []);
+  let box: Box;
+  try {
+    box = layer.worldBounds();
+  } catch {
+    return null;
+  }
+  const props = layer.props as {
+    font?: { family?: string; size?: number; weight?: number | string };
+    align?: string;
+    color?: unknown;
+  };
+  const size = (props.font?.size ?? 16) * zoom;
+  const lines = Math.max(1, value.split("\n").length);
+  return (
+    <textarea
+      ref={ref}
+      className={styles.textEditor}
+      defaultValue={value}
+      spellCheck={false}
+      style={{
+        left: box.x * zoom - 4,
+        top: box.y * zoom - 4,
+        minWidth: Math.max(40, box.width * zoom + 8),
+        minHeight: Math.max(size * 1.3 * lines, box.height * zoom) + 8,
+        font: `${props.font?.weight ?? 400} ${size}px ${props.font?.family ?? "sans-serif"}`,
+        lineHeight: 1.2,
+        textAlign: (props.align === "center" || props.align === "right" ? props.align : "left") as "left",
+        color: typeof props.color === "string" ? props.color : undefined,
+      }}
+      onPointerDown={(e) => e.stopPropagation()}
+      onDoubleClick={(e) => e.stopPropagation()}
+      onBlur={(e) => finish(e.target.value)}
+      onKeyDown={(e) => {
+        e.stopPropagation();
+        if (e.key === "Escape") finish(null);
+        if (e.key === "Enter" && !e.shiftKey) {
+          e.preventDefault();
+          finish((e.target as HTMLTextAreaElement).value);
+        }
+      }}
+    />
+  );
 }

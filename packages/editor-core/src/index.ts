@@ -9,3 +9,6 @@ export * from "./json";
 export { parseSource, walk } from "./parse";
 export * from "./interact";
 export * from "./units";
+export * from "./points";
+export * from "./snap";
+export * from "./fonts";

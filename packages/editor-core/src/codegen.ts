@@ -1,6 +1,7 @@
 import type * as t from "@babel/types";
 import type { IOLazyCanvas } from "@nmmty/lazycanvas";
 import { type TextEdit, applyEdits } from "./edits";
+import { type FontUse, fontFilePath, fontSource, primaryFamily } from "./fonts";
 import { SourceModel } from "./model";
 import { attrName, lineIndent, tagName, unwrap, walk } from "./parse";
 import type { RunResult } from "./runtime";
@@ -15,6 +16,11 @@ export interface NodeCodeOptions {
   height: number;
   /** The base name of the exported file. */
   fileName?: string;
+  /**
+   * The fonts the scene is drawn in (see `fontsOf`): the script loads the bundled ones and says
+   * where to put the files of the others.
+   */
+  fonts?: FontUse[];
 }
 
 const NODE_IMPORTS = {
@@ -67,6 +73,10 @@ export function toNodeCode(source: string, options: NodeCodeOptions): string {
     edits.push(removeStatement(src, statement));
   }
   core.set("Scene", "Scene");
+  const fonts = options.fonts ?? [];
+  const bundled = fonts.some((f) => fontSource(f.family) === "bundled");
+  const downloaded = fonts.filter((f) => fontSource(f.family) === "google");
+  if (downloaded.length > 0 && !core.has("Font")) core.set("Font", "Font");
   if (options.variant === "classic") {
     // `<group>` becomes `new Group(…)`.
     let usesGroupTag = false;
@@ -91,6 +101,7 @@ export function toNodeCode(source: string, options: NodeCodeOptions): string {
     NODE_IMPORTS.adapter,
     `import { ${coreList.join(", ")} } from "@nmmty/lazycanvas";`,
     NODE_IMPORTS.exporter,
+    ...(bundled ? ['import { Fonts } from "@nmmty/lazycanvas/fonts";'] : []),
     ...keptImports.filter((line) => !line.includes('"@nmmty/lazycanvas"') || !line.includes("{")),
   ].join("\n");
 
@@ -171,6 +182,21 @@ export function toNodeCode(source: string, options: NodeCodeOptions): string {
   const footer = [
     "",
     `const scene = new Scene(${options.width}, ${options.height}, { adapter: new NodeCanvasAdapter() });`,
+    ...(bundled
+      ? ["// Geist, bundled with LazyCanvas.", "scene.lazyCanvas.manager.fonts.loadFonts(Fonts);"]
+      : []),
+    ...downloaded.flatMap((font) => {
+      const family = primaryFamily(font.family);
+      const slug = family.replace(/\s+/g, "+");
+      return [
+        `// "${family}" from Google Fonts: download it from https://fonts.google.com/specimen/${slug}`,
+        "// and put the files where these lines look for them.",
+        ...font.weights.map(
+          (weight) =>
+            `scene.lazyCanvas.manager.fonts.add(new Font().setFamily(${JSON.stringify(family)}).setWeight(${weight}).setPath(${JSON.stringify(fontFilePath(family, weight))}));`,
+        ),
+      ];
+    }),
     load,
     `await new Exporter(scene).export("png", { name: ${JSON.stringify(options.fileName ?? componentName.toLowerCase())}, saveAsFile: true });`,
   ].join("\n");

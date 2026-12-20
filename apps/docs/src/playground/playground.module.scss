@@ -111,6 +111,51 @@
   box-shadow: 0 12px 32px rgba(0, 0, 0, 0.35);
 }
 
+.menuRight {
+  right: 0;
+  left: auto;
+}
+
+.exportMenu {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  min-width: 220px;
+  padding: 8px 10px 10px;
+
+  .menuDetail {
+    padding: 4px 0 2px;
+  }
+}
+
+.primaryButton {
+  align-self: stretch;
+  height: 30px;
+  margin-top: 6px;
+  border: 0;
+  border-radius: var(--radius-s);
+  background: var(--brand-solid-strong);
+  color: var(--brand-on-solid-strong);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+
+  &:disabled {
+    opacity: 0.6;
+    cursor: progress;
+  }
+}
+
+.proxyNote {
+  margin: 0 0 8px;
+  padding: 6px 8px;
+  border-radius: var(--radius-s);
+  background: var(--warning-background-medium);
+  color: var(--warning-on-background-strong);
+  line-height: 1.4;
+}
+
 .menuTitle {
   padding: 6px 8px 4px;
   font-size: 11px;
@@ -845,4 +890,87 @@
 .editorSlot {
   position: absolute;
   inset: 0;
+}
+
+// --- Canvas tools ------------------------------------------------------------------------------
+
+.rulerTop,
+.rulerLeft {
+  position: absolute;
+  z-index: 3;
+  pointer-events: none;
+  background: color-mix(in srgb, var(--neutral-background-medium) 88%, transparent);
+}
+
+.rulerTop {
+  top: 0;
+  left: 0;
+  border-bottom: 1px solid var(--neutral-border-weak);
+}
+
+.rulerLeft {
+  top: 0;
+  left: 0;
+  border-right: 1px solid var(--neutral-border-weak);
+}
+
+.rulerCorner {
+  position: absolute;
+  top: 0;
+  left: 0;
+  z-index: 4;
+  width: 20px;
+  height: 20px;
+  background: var(--neutral-background-medium);
+  border-right: 1px solid var(--neutral-border-weak);
+  border-bottom: 1px solid var(--neutral-border-weak);
+  pointer-events: none;
+}
+
+.guide {
+  stroke: #f43f5e;
+  stroke-width: 1;
+  vector-effect: non-scaling-stroke;
+}
+
+.controlLine {
+  stroke: var(--brand-solid-strong);
+  stroke-width: 1;
+  stroke-dasharray: 3 3;
+}
+
+.point,
+.controlPoint {
+  position: absolute;
+  z-index: 2;
+  width: 10px;
+  height: 10px;
+  margin: -5px 0 0 -5px;
+  border: 1.5px solid var(--brand-solid-strong);
+  border-radius: 50%;
+  background: #ffffff;
+  cursor: crosshair;
+  pointer-events: auto;
+}
+
+.controlPoint {
+  width: 8px;
+  height: 8px;
+  margin: -4px 0 0 -4px;
+  border-radius: 1px;
+  transform: rotate(45deg);
+}
+
+.textEditor {
+  position: absolute;
+  z-index: 5;
+  padding: 3px;
+  border: 1px solid var(--brand-solid-strong);
+  border-radius: 2px;
+  background: color-mix(in srgb, var(--neutral-background-strong) 92%, transparent);
+  outline: none;
+  resize: none;
+  overflow: hidden;
+  white-space: pre;
+  pointer-events: auto;
 }

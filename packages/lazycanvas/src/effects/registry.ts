@@ -13,6 +13,9 @@ import type {
 const num = (value: unknown, fallback = 0): number =>
   typeof value === "number" ? value : fallback;
 
+/** Device pixels for every pixel of the scene: blurs and offsets given to the canvas grow by it. */
+const ratioOf = (env: { pixelRatio?: number }): number => env.pixelRatio ?? 1;
+
 const backdropBlur: EffectDefinition<BackdropBlurEffect> = {
   stage: "backdrop",
   padding: (options) => num(options.radius) * 2,
@@ -24,7 +27,7 @@ const backdropBlur: EffectDefinition<BackdropBlurEffect> = {
     ]
       .filter(Boolean)
       .join(" ");
-    if (env.backdrop) drawBlurred(env, env.ctx, env.backdrop, num(radius), extra);
+    if (env.backdrop) drawBlurred(env, env.ctx, env.backdrop, num(radius) * ratioOf(env), extra);
   },
 };
 
@@ -38,7 +41,7 @@ const tint: EffectDefinition<TintEffect> = {
 const noise: EffectDefinition<NoiseEffect> = {
   stage: "inside",
   render(env) {
-    const size = Math.max(1, Math.round(num(env.options.size, 1)));
+    const size = Math.max(1, Math.round(num(env.options.size, 1) * ratioOf(env)));
     const tile = noiseTile(env, size, num(env.options.seed, 1));
     const pattern = env.ctx.createPattern(tile, "repeat");
     if (!pattern) return;
@@ -56,7 +59,7 @@ const glow: EffectDefinition<GlowEffect> = {
     const { color, blur, spread, strength } = env.options;
     const source = num(spread) > 0 ? env.grow(num(spread)) : env.outline;
     for (let i = 0; i < num(strength, 1); i++) {
-      drawShadowOnly(env, env.ctx, source, color, num(blur), 0, 0);
+      drawShadowOnly(env, env.ctx, source, color, num(blur) * ratioOf(env), 0, 0);
     }
     // Only the light outside stays: a translucent layer must not be lit from below.
     env.ctx.globalCompositeOperation = "destination-out";
@@ -76,7 +79,8 @@ const innerShadow: EffectDefinition<InnerShadowEffect> = {
     around.ctx.fillRect(0, 0, env.width, env.height);
     around.ctx.globalCompositeOperation = "destination-out";
     around.ctx.drawImage(env.mask, 0, 0);
-    drawShadowOnly(env, env.ctx, around.surface, color, num(blur), num(offsetX), num(offsetY));
+    const r = ratioOf(env);
+    drawShadowOnly(env, env.ctx, around.surface, color, num(blur) * r, num(offsetX) * r, num(offsetY) * r);
   },
 };
 

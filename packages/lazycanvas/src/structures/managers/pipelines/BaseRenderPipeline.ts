@@ -99,7 +99,20 @@ export abstract class BaseRenderPipeline implements IRenderManager {
    */
   public async render(format: AnyExport): Promise<any> {
     if (this.debug) LazyLog.log("info", `Rendering static as "${format}"...`);
-    await this.renderTree();
+    // A canvas with more device pixels than the scene has pixels is drawn on at that scale.
+    const ratio = this.lazyCanvas.pixelRatio ?? 1;
+    if (ratio === 1) {
+      await this.renderTree();
+    } else {
+      const ctx = this.lazyCanvas.ctx;
+      ctx.save();
+      ctx.scale(ratio, ratio);
+      try {
+        await this.renderTree();
+      } finally {
+        ctx.restore();
+      }
+    }
     return this.encode(format);
   }
 }

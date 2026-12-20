@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { Gradient, Link, Pattern } from "../src";
+import { Gradient, Link, Path2D, Pattern } from "../src";
 import { parseToNormal, resize } from "../src/utils/utils";
 
 const canvas = { width: 400, height: 200 } as never;
@@ -30,5 +30,19 @@ describe("fills made from props", () => {
     });
     expect(new Pattern({ props: { src: "tile.png" } }).type).toBe("repeat");
     expect(new Link({ props: { source: "card" } }).type).toBe("width");
+  });
+});
+
+describe("Path2D", () => {
+  it("takes its id, zIndex and visibility from its props, as every layer does", () => {
+    const path = new Path2D({
+      id: "tri",
+      zIndex: 5,
+      visible: false,
+      path2D: "M 0 0 L 10 0 Z",
+    } as never);
+    expect([path.id, path.zIndex, path.visible]).toEqual(["tri", 5, false]);
+    const misc = new Path2D({ path2D: "M 0 0 L 10 0 Z" } as never, { id: "m", visible: false });
+    expect([misc.id, misc.visible]).toEqual(["m", false]);
   });
 });

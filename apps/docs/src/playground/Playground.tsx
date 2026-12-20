@@ -12,6 +12,7 @@ import {
   applyJSONEdit,
   childrenOf,
   diffEdits,
+  fontsOf,
   mapOffset,
   moveMode,
   parentOf,
@@ -29,6 +30,8 @@ import { LayersPanel } from "./LayersPanel";
 import styles from "./playground.module.scss";
 import { SIZE_PRESETS, type Template, blankScene } from "./templates";
 import { useSceneRenderer } from "./useSceneRenderer";
+import { PlaygroundAdapter } from "./adapter";
+import { ExportMenu } from "./ExportMenu";
 
 type Layer = AnyLayer | Group;
 type Selection = { element: number; instance: number };
@@ -136,6 +139,12 @@ function usePageScrollLock() {
   }, []);
 }
 
+/** The name of the component the code exports, for the file name of a download. */
+function componentName(model: SourceModel): string {
+  const fn = model.analysis.info?.component as { id?: { name?: string } | null } | undefined;
+  return fn?.id?.name ?? "scene";
+}
+
 /** Where the element written by an insertion edit starts in the new code. */
 function insertedAt(edits: { start: number; end: number; text: string }[], jsx: string): number | null {
   const firstLine = jsx.split("\n")[0];
@@ -174,7 +183,15 @@ export function Playground({ templates }: { templates: Template[] }) {
     lastGood.current = outcome.result;
   }
   const run = outcome.ok === true ? outcome.result : lastGood.current;
-  const { drawn, error: renderError } = useSceneRenderer(canvasEl, run);
+  const adapter = useMemo(() => new PlaygroundAdapter(), []);
+  const [, setProxiedCount] = useState(0);
+  useEffect(() => {
+    adapter.onProxied = () => setProxiedCount(adapter.proxiedUrls.size);
+    return () => {
+      adapter.onProxied = null;
+    };
+  }, [adapter]);
+  const { drawn, error: renderError } = useSceneRenderer(canvasEl, run, adapter);
   const drawnInfo = drawn ? runInfo.current.get(drawn.run) ?? null : null;
   const editable = outcome.ok && drawnInfo?.source === source;
 
@@ -416,7 +433,12 @@ export function Playground({ templates }: { templates: Template[] }) {
   const nodeCode = useMemo(() => {
     if (outcome.ok === false || draft !== null) return null;
     try {
-      return toNodeCode(source, { variant: nodeVariant, width: outcome.result.width, height: outcome.result.height });
+      return toNodeCode(source, {
+        variant: nodeVariant,
+        width: outcome.result.width,
+        height: outcome.result.height,
+        fonts: fontsOf(outcome.result.layers),
+      });
     } catch {
       return null;
     }
@@ -543,6 +565,13 @@ export function Playground({ templates }: { templates: Template[] }) {
             <button type="button" className={styles.button} onClick={() => editorRef.current?.editor.trigger("playground", "redo", null)} title="Redo (Ctrl+Shift+Z)">
               Redo
             </button>
+            <ExportMenu
+              source={source}
+              adapter={adapter}
+              name={componentName(model)}
+              size={sceneSize}
+              disabled={!(outcome.ok === true)}
+            />
           </div>
         </div>
 
@@ -596,6 +625,7 @@ export function Playground({ templates }: { templates: Template[] }) {
             run={drawn?.run ?? null}
             model={drawnInfo?.model ?? model}
             onChanges={applyPropChanges}
+            proxied={adapter.proxiedUrls}
             onReveal={reveal}
             disabled={!editable}
           />

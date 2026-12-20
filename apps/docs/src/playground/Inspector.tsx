@@ -10,7 +10,7 @@ import {
   parentOf,
   sizePath,
 } from "@nmmty/editor-core";
-import { Group } from "@nmmty/lazycanvas";
+import { Group, Pattern } from "@nmmty/lazycanvas";
 import { useEffect, useMemo, useState } from "react";
 import { type EditContext, Fields, type Layer, SectionView } from "./editors";
 import { type FieldDef, LENGTH, sectionsFor } from "./fields";
@@ -26,12 +26,14 @@ interface InspectorProps {
   /** Selects a range of the code in the editor. */
   onReveal(start: number, end: number): void;
   disabled: boolean;
+  /** Image URLs that only loaded through the site's proxy. */
+  proxied: ReadonlySet<string>;
 }
 
 const CURVES = new Set(["line", "bezierCurve", "quadraticCurve"]);
 
 /** The properties of the selected layer, each written to the code where it is defined. */
-export function Inspector({ layer, run, model, onChanges, onReveal, disabled }: InspectorProps) {
+export function Inspector({ layer, run, model, onChanges, onReveal, disabled, proxied }: InspectorProps) {
   const [error, setError] = useState<string | null>(null);
   // biome-ignore lint/correctness/useExhaustiveDependencies: a new selection clears the message.
   useEffect(() => setError(null), [layer]);
@@ -86,6 +88,12 @@ export function Inspector({ layer, run, model, onChanges, onReveal, disabled }: 
         )}
       </div>
       {error && <div className={styles.inspectorError}>{error}</div>}
+      {proxiedSource(layer, proxied) && (
+        <p className={styles.proxyNote}>
+          The server of this image sends no CORS headers, so the preview loads it through this site. In a browser your
+          app needs an image that allows it (or a proxy of its own); Node.js loads it as it is.
+        </p>
+      )}
 
       <PlaceSection ctx={ctx} run={run} />
 
@@ -94,6 +102,16 @@ export function Inspector({ layer, run, model, onChanges, onReveal, disabled }: 
       ))}
     </div>
   );
+}
+
+/** The image or pattern URL of a layer when it only loaded through the proxy. */
+function proxiedSource(layer: Layer, proxied: ReadonlySet<string>): string | null {
+  const props = layer.props as { src?: unknown; color?: unknown };
+  if (typeof props.src === "string" && proxied.has(props.src)) return props.src;
+  if (props.color instanceof Pattern && typeof props.color.src === "string" && proxied.has(props.color.src)) {
+    return props.color.src;
+  }
+  return null;
 }
 
 /** Where the layer is and how big: the fields follow how the code places it. */

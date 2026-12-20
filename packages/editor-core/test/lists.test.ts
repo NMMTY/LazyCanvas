@@ -231,7 +231,7 @@ describe("units", () => {
 
 describe("builder chains", () => {
   const src = scene(
-    `        <Morph size={{ width: 10, height: 10 }} color={linear} />`,
+    "        <Morph size={{ width: 10, height: 10 }} color={linear} />",
     `import { Gradient } from "@nmmty/lazycanvas";
 const linear = new Gradient()
   .setType("linear")

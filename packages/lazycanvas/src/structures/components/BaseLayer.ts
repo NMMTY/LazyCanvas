@@ -17,6 +17,7 @@ import {
   authoredProps,
   bumpTreeVersion,
   clonePlain,
+  contextRatio,
   generateID,
   isColor,
   isEmptyTransform,
@@ -565,7 +566,11 @@ export class BaseLayer<T extends IBaseLayerProps> implements IBaseLayer {
   public recordChildSpace(ctx: ICanvasRenderingContext2D): void {
     const raw = ctx.getTransform?.();
     const state = this.renderState;
-    if (state) state.childSpace = raw ? Matrix.from(raw) : Matrix.identity();
+    if (!state) return;
+    const matrix = raw ? Matrix.from(raw) : Matrix.identity();
+    // Positions are kept in pixels of the scene, whatever the pixel ratio of the canvas.
+    const ratio = contextRatio(ctx);
+    state.childSpace = ratio === 1 ? matrix : Matrix.scaling(1 / ratio).multiply(matrix);
   }
 
   /** Where the layer was drawn last. Set by {@link BaseLayer.applyTransform}. */
